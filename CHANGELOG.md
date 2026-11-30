@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [Unreleased]
+
+- New decision and deviation log entries are hash-chained, with the latest digest kept in a separate head file. Edits, deletion, reordering and truncation stay detectable after a restart (H-010). Entries written earlier are reported as `legacy_unverified`. The chain has no secret key, so it cannot stop someone who can rewrite both files.
+- When automl-stat-mcp fails and the local engine is used instead, the failure type and HTTP status are kept in the tool output, artifacts and decision log. Response bodies and messages that could quote data are left out.
+
 ## [0.6.1] - 2026-10-19
 
 ### Windows persistence

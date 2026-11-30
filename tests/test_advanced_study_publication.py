@@ -5,6 +5,7 @@ import hashlib
 import json
 import uuid
 
+import httpx
 import pytest
 
 from rde.application.pipeline import PipelinePhase
@@ -130,3 +131,116 @@ def test_render_failure_keeps_complete_numerical_evidence(tmp_path, monkeypatch)
     attempt = json.loads(numerical[0].with_name("render-attempt.json").read_text())
     assert attempt["status"] == "failed"
     assert "Synthetic renderer failure" in attempt["error"]
+
+
+def test_failed_delegation_reaches_output_artifacts_and_decision_log(tmp_path, monkeypatch):
+    import rde.infrastructure.adapters as adapters
+
+    project, _, _, args = setup(tmp_path, monkeypatch, "logistic_regression")
+    engine = adapters.get_analysis_delegator()
+    engine._automl_available = True
+
+    def fail(*_args):
+        response = httpx.Response(
+            500, request=httpx.Request("POST", "http://localhost:8003/analyze")
+        )
+        response.raise_for_status()
+
+    monkeypatch.setattr(engine, "_run_automl", fail)
+    text = call("run_advanced_analysis", args)
+    assert "HTTP 500" in text
+
+    phase = project.artifacts_dir / PipelinePhase.EXECUTE_EXPLORATION.value
+    (raw,) = phase.glob("advanced_analysis_*.json")
+    delegation = json.loads(raw.read_text(encoding="utf-8"))["delegation"]
+    assert (delegation["status"], delegation["http_status"]) == ("failed", 500)
+    (markdown,) = phase.glob("advanced_analysis_*.md")
+    assert "HTTP 500" in markdown.read_text(encoding="utf-8")
+
+    logger = get_session().get_logger(project.id)
+    entry = next(
+        row for row in logger.read_decisions() if row["tool_used"] == "run_advanced_analysis"
+    )
+    assert entry["parameters"]["delegation"] == delegation
+    assert logger.verify_append_only()[0]
+
+
+def _fail_with_http_500(*_args):
+    request = httpx.Request("POST", "http://localhost:8003/analyze")
+    httpx.Response(500, request=request).raise_for_status()
+
+
+def test_the_reply_names_the_engine_failure_when_both_engines_fail(tmp_path, monkeypatch):
+    import rde.infrastructure.adapters as adapters
+
+    _, _, _, args = setup(tmp_path, monkeypatch, "logistic_regression")
+    engine = adapters.get_analysis_delegator()
+    engine._automl_available = True
+    monkeypatch.setattr(engine, "_run_automl", _fail_with_http_500)
+    monkeypatch.setattr(
+        engine, "_run_local", lambda *_: {"source": "local", "result": {"error": "no local"}}
+    )
+    text = call("run_advanced_analysis", args, error=True)
+    assert "no local" in text and "HTTP 500" in text
+    assert "以下結果由本地引擎產生" not in text
+
+
+@pytest.mark.parametrize("local_fails", [False, True])
+def test_branch_engine_failure_reaches_the_ledger_log_and_reply(tmp_path, monkeypatch, local_fails):
+    import rde.infrastructure.adapters as adapters
+
+    project, store, entry, args = setup(tmp_path, monkeypatch, "logistic_regression")
+    engine = adapters.get_analysis_delegator()
+    engine._automl_available = True
+    monkeypatch.setattr(engine, "_run_automl", _fail_with_http_500)
+    if local_fails:
+        monkeypatch.setattr(
+            engine, "_run_local", lambda *_: {"source": "local", "result": {"error": "no local"}}
+        )
+    contract = {k: v for k, v in args.items() if k != "dataset_id"}
+    call(
+        "start_autoresearch_run",
+        {
+            "project_id": project.id,
+            "max_tasks": 1,
+            "max_branches": 1,
+            "include_builtin_suggestions": False,
+            "agent_proposals": [
+                {
+                    "hypothesis": "Engineering check",
+                    "reason": "Engine failure evidence",
+                    "variables": list(entry.dataframe.columns),
+                    "analysis_contract": {**contract, "tool": "run_advanced_analysis"},
+                }
+            ],
+        },
+    )
+    text = call("run_autoresearch_next_task", {"project_id": project.id})
+    assert "HTTP 500" in text
+    decision = get_session().get_logger(project.id).read_decisions()[-1]
+    assert decision["parameters"]["delegation"]["http_status"] == 500
+    assert "HTTP 500" in decision["result_summary"]
+    ledger = store.load(PipelinePhase.EXECUTE_EXPLORATION, "experiment_ledger.jsonl")[-1]
+    assert ledger["parameters"]["delegation"]["http_status"] == 500
+    assert ledger["status"] == ("failed" if local_fails else "completed")
+
+
+def test_audit_traceability_fails_when_the_log_was_changed(tmp_path, monkeypatch):
+    project, store, _, args = setup(tmp_path, monkeypatch, "logistic_regression")
+    call("run_advanced_analysis", args)
+    store.save(PipelinePhase.REPORT_ASSEMBLY, "eda_report.md", "# Report")
+
+    def traceability():
+        call("run_audit", {"project_id": project.id}, error=True)
+        report = store.load(PipelinePhase.AUDIT_REVIEW, "audit_report.json")
+        return next(c for c in report["checks"] if c["category"] == "traceability")
+
+    assert traceability()["passed"]
+    log = store.get_path(PipelinePhase.EXECUTE_EXPLORATION, "decision_log.jsonl")
+    original = log.read_text(encoding="utf-8")
+    changed = original.replace("run_advanced_analysis", "another_tool", 1)
+    assert changed != original
+    log.write_text(changed, encoding="utf-8")
+    result = traceability()
+    assert result["score"] == 10
+    assert not result["passed"]

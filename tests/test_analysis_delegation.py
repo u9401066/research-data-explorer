@@ -5,10 +5,11 @@ from __future__ import annotations
 import builtins
 from typing import Any
 
+import httpx
 import pandas as pd
 import pytest
 
-from rde.infrastructure.adapters.analysis_delegator import AnalysisDelegator
+from rde.infrastructure.adapters.analysis_delegator import AnalysisDelegator, describe_fallback
 from rde.infrastructure.adapters.automl_gateway import (
     AutomlGateway,
     _prepare_direct_analysis_config,
@@ -765,3 +766,65 @@ def test_delegator_runs_learning_curve_cusum_locally() -> None:
     assert result["result"]["trial_variable"] == "Trial"
     assert result["result"]["operators_analyzed"] == 2
     assert len(result["result"]["operators"]) == 2
+
+
+def _logistic_frame() -> tuple[pd.DataFrame, dict[str, Any]]:
+    frame = pd.DataFrame({"outcome": [0, 1, 0, 1, 1, 0] * 10, "age": list(range(60))})
+    config = {"target": "outcome", "covariates": ["age"], "variables": ["outcome", "age"]}
+    return frame, config
+
+
+def test_failed_delegation_is_kept_with_the_local_result(monkeypatch) -> None:
+    request = httpx.Request("POST", "http://localhost:8003/analyze")
+    response = httpx.Response(500, request=request, text="row 7: patient-value")
+
+    def fail(*_args: Any) -> None:
+        response.raise_for_status()
+
+    delegator = AnalysisDelegator()
+    delegator._automl_available = True
+    monkeypatch.setattr(delegator, "_run_automl", fail)
+    frame, config = _logistic_frame()
+    result = delegator.run_analysis(frame, "logistic_regression", config)
+
+    assert result["source"].startswith("local-lite")
+    assert "error" not in result["result"]
+    delegation = result["delegation"]
+    assert delegation["status"] == "failed"
+    assert delegation["http_status"] == 500
+    assert "patient-value" not in str(delegation)
+    assert "HTTP 500" in (describe_fallback(delegation) or "")
+
+
+@pytest.mark.parametrize("error", [ValueError, httpx.RemoteProtocolError, httpx.ConnectError])
+def test_delegation_evidence_omits_messages_that_can_quote_data(monkeypatch, error) -> None:
+    def fail(*_args: Any) -> None:
+        raise error("illegal status line: patient-value")
+
+    delegator = AnalysisDelegator()
+    delegator._automl_available = True
+    monkeypatch.setattr(delegator, "_run_automl", fail)
+    frame, config = _logistic_frame()
+    assert delegator.run_analysis(frame, "logistic_regression", config)["delegation"] == {
+        "preferred_engine": "automl-stat-mcp",
+        "status": "failed",
+        "error_type": error.__name__,
+    }
+
+
+def test_delegation_distinguishes_unavailable_completed_and_local_only(monkeypatch) -> None:
+    frame, config = _logistic_frame()
+    delegator = AnalysisDelegator()
+    delegator._automl_available = False
+    unavailable = delegator.run_analysis(frame, "logistic_regression", config)["delegation"]
+    assert unavailable["status"] == "unavailable"
+    assert describe_fallback(unavailable) is None
+    assert "delegation" not in delegator.run_analysis(frame, "descriptive", config)
+
+    delegator._automl_available = True
+    monkeypatch.setattr(
+        delegator, "_run_automl", lambda *_args: {"source": "automl-stat-mcp", "result": {}}
+    )
+    completed = delegator.run_analysis(frame, "logistic_regression", config)
+    assert completed["source"] == "automl-stat-mcp"
+    assert completed["delegation"]["status"] == "completed"

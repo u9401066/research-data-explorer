@@ -801,6 +801,7 @@ def _save_advanced_analysis_artifact(
     source: str,
     config: dict[str, Any],
     analysis_result: Any,
+    delegation: dict[str, Any] | None = None,
 ) -> Path:
     """Persist Phase 8 advanced analysis payload for audit and reporting."""
     from rde.application.pipeline import PipelinePhase
@@ -824,6 +825,7 @@ def _save_advanced_analysis_artifact(
         else "job_submission"
         if _is_async_job_contract(analysis_result)
         else "structured_response",
+        **({"delegation": delegation} if delegation else {}),
     }
 
     store = ArtifactStore(project.artifacts_dir)
@@ -2075,6 +2077,10 @@ def register_analysis_tools(server: Any) -> None:
 
         try:
             from rde.infrastructure.adapters import get_analysis_delegator
+            from rde.infrastructure.adapters.analysis_delegator import (
+                describe_failure,
+                describe_fallback,
+            )
 
             delegator = get_analysis_delegator()
             policy = _inference_policy(project, missing_strategy=missing_strategy)
@@ -2169,6 +2175,8 @@ def register_analysis_tools(server: Any) -> None:
 
             source = result["source"]
             analysis_result = result["result"]
+            delegation = result.get("delegation")
+            fallback_note = describe_fallback(delegation)
             if isinstance(analysis_result, dict):
                 analysis_result["inference_policy"] = {
                     **policy,
@@ -2187,6 +2195,7 @@ def register_analysis_tools(server: Any) -> None:
                 source=source,
                 config=decision_config,
                 analysis_result=analysis_result,
+                delegation=delegation,
             )
             if isinstance(analysis_result, dict) and analysis_result.get("error"):
                 from rde.application.session import get_session
@@ -2199,14 +2208,17 @@ def register_analysis_tools(server: Any) -> None:
                         **decision_config,
                         "analysis_type": analysis_type,
                         "execution_status": "failed",
+                        **({"delegation": delegation} if delegation else {}),
                     },
                     rationale="Preserve failed analysis evidence without counting it as completed coverage.",
                     result_summary=str(analysis_result["error"]),
                     artifacts=[artifact_path.name],
                 )
+                failure = describe_failure(delegation)
                 return fmt_error(
                     str(analysis_result["error"]),
-                    detail=f"Failure artifact: {artifact_path.name}",
+                    detail=f"Failure artifact: {artifact_path.name}"
+                    + (f"\n{failure}" if failure else ""),
                     suggestion=str(analysis_result.get("suggestion", "")),
                 )
             from rde.infrastructure.clinical.advanced_report import supported as readable_advanced
@@ -2283,6 +2295,8 @@ def register_analysis_tools(server: Any) -> None:
                 rendered_output += "\n\n## 資料合理性防護\n" + "\n".join(
                     f"- {note}" for note in plausibility_notes
                 )
+            if fallback_note:
+                rendered_output += "\n\n" + fallback_note
             markdown_artifact_path = _save_advanced_analysis_markdown_artifact(
                 project,
                 analysis_type=analysis_type,
@@ -2293,21 +2307,24 @@ def register_analysis_tools(server: Any) -> None:
             decision_summary = _summarize_advanced_analysis_result(analysis_result)
 
             # H-009
+            decision_parameters = _build_advanced_analysis_decision_parameters(
+                analysis_type=analysis_type,
+                source=source,
+                target_variable=target_variable,
+                group_variable=group_variable,
+                covariates=covariates,
+                time_variable=time_variable,
+                score_variable=score_variable,
+                problem_type=problem_type,
+                endpoint=endpoint,
+                test_type=test_type,
+                config=decision_config,
+            )
+            if delegation:
+                decision_parameters["delegation"] = delegation
             _auto_log_decision(
                 "run_advanced_analysis",
-                _build_advanced_analysis_decision_parameters(
-                    analysis_type=analysis_type,
-                    source=source,
-                    target_variable=target_variable,
-                    group_variable=group_variable,
-                    covariates=covariates,
-                    time_variable=time_variable,
-                    score_variable=score_variable,
-                    problem_type=problem_type,
-                    endpoint=endpoint,
-                    test_type=test_type,
-                    config=decision_config,
-                ),
+                decision_parameters,
                 f"進階分析: {analysis_type}",
                 (
                     f"source={source}; {decision_summary}"
