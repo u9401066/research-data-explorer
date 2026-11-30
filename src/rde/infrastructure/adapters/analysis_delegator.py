@@ -81,26 +81,29 @@ LOCAL_ADVANCED_LITE = frozenset(
 def _failure_evidence(error: Exception) -> dict[str, Any]:
     """Describe a vendor failure without copying data values into audit records.
 
-    Only HTTP client messages are kept. Other exceptions can quote cell values.
+    Only the type and HTTP status are kept. Any message, including one from the
+    HTTP client, can quote response bytes or cell values.
     """
     evidence: dict[str, Any] = {"error_type": type(error).__name__}
-    if isinstance(error, httpx.HTTPError):
-        evidence["error"] = str(error)[:500]
     if isinstance(error, httpx.HTTPStatusError):
         evidence["http_status"] = error.response.status_code
     return evidence
+
+
+def describe_failure(delegation: dict[str, Any] | None) -> str | None:
+    """Name the engine failure without saying which engine ran next."""
+    if not delegation or delegation.get("status") != "failed":
+        return None
+    status = delegation.get("http_status")
+    reason = delegation["error_type"] + (f" (HTTP {status})" if status else "")
+    return f"{delegation['preferred_engine']} 執行失敗：{reason}"
 
 
 def describe_fallback(delegation: dict[str, Any] | None) -> str | None:
     """Explain a failed delegation to the reader, or return None."""
     if not delegation or delegation.get("status") != "failed":
         return None
-    status = delegation.get("http_status")
-    reason = delegation["error_type"] + (f" (HTTP {status})" if status else "")
-    return (
-        f"⚠️ **引擎備援:** {delegation['preferred_engine']} 執行失敗：{reason}；"
-        "以下結果由本地引擎產生。"
-    )
+    return f"⚠️ **引擎備援:** {describe_failure(delegation)}；以下結果由本地引擎產生。"
 
 
 class AnalysisDelegator:

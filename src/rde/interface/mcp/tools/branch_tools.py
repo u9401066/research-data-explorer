@@ -1170,6 +1170,11 @@ def register_branch_tools(server: Any) -> None:
                         f"- experiment_id: `{result['experiment_id']}`",
                         f"- task_status: {result['status']}",
                         f"- remaining_tasks: {result['remaining_tasks']}",
+                        *(
+                            [f"- engine: {result['engine_failure']}"]
+                            if result.get("engine_failure")
+                            else []
+                        ),
                     ]
                 ),
             )
@@ -1244,6 +1249,11 @@ def register_branch_tools(server: Any) -> None:
                         f"- completed: {status.get('completed_count')}",
                         f"- recorded_only: {status.get('recorded_count')}",
                         f"- failed: {status.get('failed_count')}",
+                        *(
+                            f"- engine (`{item['experiment_id']}`): {item['engine_failure']}"
+                            for item in processed
+                            if item.get("engine_failure")
+                        ),
                     ]
                 ),
             )
@@ -1998,6 +2008,8 @@ def _execute_autoresearch_next_task(
         parents=True,
         exist_ok=True,
     )
+    from rde.infrastructure.adapters.analysis_delegator import describe_failure
+
     contract_result = _execute_autoresearch_analysis_contract(
         project,
         store,
@@ -2031,6 +2043,11 @@ def _execute_autoresearch_next_task(
             "task_id": task_id,
             "analysis_contract": dict(task.get("analysis_contract") or {}),
             "variables": variables,
+            **(
+                {"delegation": contract_result["delegation"]}
+                if contract_result.get("delegation")
+                else {}
+            ),
         },
         result_summary=result_summary,
         metrics=metrics,
@@ -2133,6 +2150,11 @@ def _execute_autoresearch_next_task(
             "task_id": task_id,
             "branch_id": branch_id,
             "scope": "branch",
+            **(
+                {"delegation": contract_result["delegation"]}
+                if contract_result.get("delegation")
+                else {}
+            ),
         },
         "Autoresearch runner executed one branch-scoped queue item.",
         result_summary,
@@ -2160,6 +2182,7 @@ def _execute_autoresearch_next_task(
         "branch_id": branch_id,
         "experiment_id": experiment_id,
         "remaining_tasks": budget.get("remaining_tasks", 0),
+        "engine_failure": describe_failure(contract_result.get("delegation")),
     }
 
 
@@ -2436,7 +2459,10 @@ def _execute_autoresearch_analysis_contract(
         }
 
     from rde.infrastructure.adapters import get_analysis_delegator
-    from rde.infrastructure.adapters.analysis_delegator import describe_fallback
+    from rde.infrastructure.adapters.analysis_delegator import (
+        describe_failure,
+        describe_fallback,
+    )
     from rde.interface.mcp.tools._shared import ensure_dataset
     from rde.interface.mcp.tools.analysis_tools import (
         _format_advanced_analysis_output,
@@ -2637,6 +2663,7 @@ def _execute_autoresearch_analysis_contract(
 
         if isinstance(analysis_result, dict) and analysis_result.get("error"):
             error = str(analysis_result.get("error"))
+            failure = describe_failure(delegation)
             markdown = "\n".join(
                 [
                     f"# Autoresearch Contract Failed: {analysis_type}",
@@ -2646,6 +2673,7 @@ def _execute_autoresearch_analysis_contract(
                     f"- source: {source}",
                     f"- error: {error}",
                     f"- suggestion: {analysis_result.get('suggestion', '')}",
+                    *([f"- {failure}"] if failure else []),
                 ]
             )
             md_name = artifact_name.replace(".json", ".md")
@@ -2659,7 +2687,9 @@ def _execute_autoresearch_analysis_contract(
                     *([derived_registry_ref] if derived_registry_ref else []),
                 ],
                 "metrics": metrics,
-                "result_summary": f"live {analysis_type} failed: {error}",
+                "result_summary": f"live {analysis_type} failed: {error}"
+                + (f"; {failure}" if failure else ""),
+                **({"delegation": delegation} if delegation else {}),
                 "error": error,
                 "artifact_path": str(artifact_path),
                 "artifact_sha256": hashlib.sha256(artifact_path.read_bytes()).hexdigest(),
@@ -2790,6 +2820,8 @@ def _execute_autoresearch_analysis_contract(
         ]
         artifact_refs = list(dict.fromkeys(artifact_refs))
         summary = _summarize_advanced_analysis_result(analysis_result)
+        if failure := describe_failure(delegation):
+            summary = f"{summary}; {failure}"
         if plausibility_summary:
             summary = f"{summary}; {plausibility_summary}"
         if derived_metadata:
@@ -2800,6 +2832,7 @@ def _execute_autoresearch_analysis_contract(
             "artifacts": artifact_refs,
             "metrics": metrics,
             "result_summary": f"live {analysis_type}: source={source}; {summary}",
+            **({"delegation": delegation} if delegation else {}),
             "artifact_path": str(artifact_path),
             "artifact_sha256": hashlib.sha256(artifact_path.read_bytes()).hexdigest(),
             "markdown_path": str(md_path),

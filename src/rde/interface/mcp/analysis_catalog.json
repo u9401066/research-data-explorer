@@ -27,7 +27,7 @@
     },
     {
       "path": "src/rde/application/log_chain.py",
-      "sha256": "130bda0dfa7e218408ece4a2413bcd0564e89e9f6cff76f9bfe861d4698e356f"
+      "sha256": "ecda343c12306b6f90174e52965e474b94aefc25dd23e6f5ca2b3cfffb762df7"
     },
     {
       "path": "src/rde/application/pipeline/__init__.py",
@@ -235,7 +235,7 @@
     },
     {
       "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-      "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
+      "sha256": "3675bb242761d37cfd133eb217f32e64258e80d9e863a830b9919660dd233d37"
     },
     {
       "path": "src/rde/infrastructure/adapters/automl_gateway.py",
@@ -759,15 +759,15 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-      "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+      "sha256": "1fb98f1480025986e5c634eccb6810156c5fbac796ba16f8bb3da4428eca2d88"
     },
     {
       "path": "src/rde/interface/mcp/tools/audit_tools.py",
-      "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
+      "sha256": "36b033cb485b353d64691f3e2b6a13ae448d12402daa9f4e65efd4ce9f523e18"
     },
     {
       "path": "src/rde/interface/mcp/tools/branch_tools.py",
-      "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
+      "sha256": "468a1d713dbbf035cafcdd1d55d3ab8e2c87b05236ae8a9c461c4dc68ee248fe"
     },
     {
       "path": "src/rde/interface/mcp/tools/clinical_proposal.py",
@@ -2811,7 +2811,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+          "sha256": "1fb98f1480025986e5c634eccb6810156c5fbac796ba16f8bb3da4428eca2d88"
         }
       ]
     },
@@ -3021,7 +3021,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+          "sha256": "1fb98f1480025986e5c634eccb6810156c5fbac796ba16f8bb3da4428eca2d88"
         },
         {
           "path": "src/rde/infrastructure/adapters/scipy_engine.py",
@@ -8884,7 +8884,7 @@
         },
         {
           "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-          "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
+          "sha256": "3675bb242761d37cfd133eb217f32e64258e80d9e863a830b9919660dd233d37"
         }
       ]
     },
@@ -10087,7 +10087,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/branch_tools.py",
-          "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
+          "sha256": "468a1d713dbbf035cafcdd1d55d3ab8e2c87b05236ae8a9c461c4dc68ee248fe"
         }
       ]
     },
@@ -10803,7 +10803,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/audit_tools.py",
-          "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
+          "sha256": "36b033cb485b353d64691f3e2b6a13ae448d12402daa9f4e65efd4ce9f523e18"
         },
         {
           "path": "src/rde/interface/mcp/tools/publication_tools.py",
@@ -10812,5 +10812,5 @@
       ]
     }
   ],
-  "catalog_sha256": "67909806931645cca2a53357d69bc0042401b59dc3b6d2953ee41e010bd32bf5"
+  "catalog_sha256": "11ab0cd617b6ce710019bb919ad2c4281b11215f9696f0d00e444ef42bbd2a57"
 }

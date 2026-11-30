@@ -229,7 +229,7 @@ def register_audit_tools(server: Any) -> None:
                     "category": "traceability",
                     "score": trace_score,
                     "max": 15,
-                    "passed": trace_score >= 10,
+                    "passed": trace_score >= 10 and append_ok,
                     "details": f"{len(decisions)} decisions, append-only={'✅' if append_ok else '❌'} ({integrity})",
                 }
             )
@@ -908,24 +908,12 @@ def register_audit_tools(server: Any) -> None:
                         included_files.append(filename)
 
             # Copy decision log
-            from rde.application.log_chain import head_path
+            from rde.application.log_chain import copy_snapshot
 
-            decision_src = store.get_path(PipelinePhase.EXECUTE_EXPLORATION, "decision_log.jsonl")
-            if decision_src.exists():
-                shutil.copy2(decision_src, handoff_dir / "decision_log.jsonl")
-                included_files.append("decision_log.jsonl")
-
-            deviation_src = store.get_path(PipelinePhase.EXECUTE_EXPLORATION, "deviation_log.jsonl")
-            if deviation_src.exists():
-                shutil.copy2(deviation_src, handoff_dir / "deviation_log.jsonl")
-                included_files.append("deviation_log.jsonl")
-
-            # Recipients need the heads to verify the copied logs (H-010).
-            for log_src in (decision_src, deviation_src):
-                head_src = head_path(log_src)
-                if head_src.exists():
-                    shutil.copy2(head_src, handoff_dir / head_src.name)
-                    included_files.append(head_src.name)
+            # Recipients need the matching heads to verify the copied logs (H-010).
+            for log_name in ("decision_log.jsonl", "deviation_log.jsonl"):
+                log_src = store.get_path(PipelinePhase.EXECUTE_EXPLORATION, log_name)
+                included_files.extend(copy_snapshot(log_src, handoff_dir))
 
             # Copy figures if they exist
             figures_dir = project.output_dir / "figures"

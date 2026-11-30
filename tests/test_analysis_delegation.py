@@ -796,9 +796,10 @@ def test_failed_delegation_is_kept_with_the_local_result(monkeypatch) -> None:
     assert "HTTP 500" in (describe_fallback(delegation) or "")
 
 
-def test_delegation_evidence_omits_messages_that_can_quote_data(monkeypatch) -> None:
+@pytest.mark.parametrize("error", [ValueError, httpx.RemoteProtocolError, httpx.ConnectError])
+def test_delegation_evidence_omits_messages_that_can_quote_data(monkeypatch, error) -> None:
     def fail(*_args: Any) -> None:
-        raise ValueError("could not convert patient-value")
+        raise error("illegal status line: patient-value")
 
     delegator = AnalysisDelegator()
     delegator._automl_available = True
@@ -807,7 +808,7 @@ def test_delegation_evidence_omits_messages_that_can_quote_data(monkeypatch) -> 
     assert delegator.run_analysis(frame, "logistic_regression", config)["delegation"] == {
         "preferred_engine": "automl-stat-mcp",
         "status": "failed",
-        "error_type": "ValueError",
+        "error_type": error.__name__,
     }
 
 

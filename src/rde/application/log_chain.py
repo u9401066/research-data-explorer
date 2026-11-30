@@ -16,6 +16,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shutil
 import uuid
 from collections.abc import Iterator
 from contextlib import contextmanager
@@ -91,7 +92,34 @@ def _write_head(log: Path, count: int, digest: str) -> None:
 
 
 def inspect(log: Path) -> ChainState:
-    """Check one log against its chain and its head."""
+    """Check one log against its chain and its head, without racing a writer."""
+    if not log.exists() and not head_path(log).exists():
+        return _inspect(log)
+    try:
+        lock = _locked(log)
+        lock.__enter__()
+    except OSError:
+        # A read-only copy, such as an archive, has no lock file to open.
+        return _inspect(log)
+    try:
+        return _inspect(log)
+    finally:
+        lock.__exit__(None, None, None)
+
+
+def copy_snapshot(log: Path, directory: Path) -> list[str]:
+    """Copy a log with its matching head, and return the copied names."""
+    if not log.exists():
+        return []
+    with _locked(log):
+        sources = [path for path in (log, head_path(log)) if path.exists()]
+        for source in sources:
+            shutil.copy2(source, directory / source.name)
+    return [source.name for source in sources]
+
+
+def _inspect(log: Path) -> ChainState:
+    """Check one log. The caller holds the lock if a writer may be active."""
     lines = _lines(log)
     head = _read_head(log)
     anchor = head or (len(lines), _UNTRUSTED)
@@ -114,7 +142,9 @@ def inspect(log: Path) -> ChainState:
             expected = {"version": CHAIN_VERSION, "sequence": number, "previous_sha256": digest}
             if link != expected:
                 return failed(f"chain is broken at line {number}")
-        elif chained:
+        elif chained or (head and number > head[0]):
+            # Only lines the head already covers can predate the chain. A later
+            # one is a torn or unlinked write.
             return failed(f"line {number} is not part of the chain")
         else:
             legacy += 1
@@ -168,7 +198,7 @@ def append(log: Path, entry: dict[str, Any]) -> ChainState:
     """
     log.parent.mkdir(parents=True, exist_ok=True)
     with _locked(log):
-        state = inspect(log)
+        state = _inspect(log)
         trusted = state.status != "failed"
         if trusted:
             # Written first, so an interruption leaves either the old head or
