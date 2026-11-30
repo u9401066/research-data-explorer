@@ -4,18 +4,22 @@ Provides two append-only JSONL logs:
   - decision_log.jsonl: Records every analysis decision during Phase 8
   - deviation_log.jsonl: Records deviations from the registered plan
 
-Both logs are append-only (H-010 enforced).
+Both logs are append-only (H-010). New entries are hash-chained; see log_chain.
 """
 
 from __future__ import annotations
 
 import json
+import logging
 from dataclasses import asdict, dataclass, field
 from datetime import datetime
 from pathlib import Path
 from typing import Any
 
+from rde.application import log_chain
 from rde.application.pipeline import PipelinePhase
+
+logger = logging.getLogger(__name__)
 
 
 @dataclass(frozen=True)
@@ -54,15 +58,10 @@ class DecisionLogger:
         self._decision_line_count: int | None = None
         self._deviation_line_count: int | None = None
 
-    def _ensure_file(self, path: Path) -> None:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        if not path.exists():
-            path.touch()
-
     def _append(self, path: Path, data: dict[str, Any]) -> None:
-        self._ensure_file(path)
-        with open(path, "a", encoding="utf-8") as f:
-            f.write(json.dumps(data, ensure_ascii=True, default=str) + "\n")
+        before = log_chain.append(path, data)
+        if before.status == "failed":
+            logger.error("[H-010] %s", before.message)
 
     def _count_lines(self, path: Path) -> int:
         if not path.exists():
@@ -121,9 +120,32 @@ class DecisionLogger:
         return self._decision_line_count, self._deviation_line_count
 
     def verify_append_only(self) -> tuple[bool, str]:
-        """Verify logs haven't been tampered with (H-010)."""
+        """Return whether no H-010 violation was found, with details.
+
+        Legacy lines are not a violation, but they are not verified either.
+        Use integrity_status() to tell the two apart.
+        """
+        status, message = self.integrity_status()
+        return status != "failed", message
+
+    def integrity_status(self) -> tuple[str, str]:
+        """Return verified, legacy_unverified or failed, with details (H-010)."""
+        states = [log_chain.inspect(log) for log in (self._decision_log, self._deviation_log)]
+        failures = [state.message for state in states if state.status == "failed"]
+        shrunk = self._shrunk_since_snapshot()
+        if shrunk and not failures:
+            failures = [shrunk]
+        if failures:
+            return "failed", "; ".join(failures)
+        legacy = [state.message for state in states if state.status == "legacy_unverified"]
+        if legacy:
+            return "legacy_unverified", "; ".join(legacy)
+        return "verified", "Append-only integrity verified."
+
+    def _shrunk_since_snapshot(self) -> str | None:
+        """Catch lines lost this session, including unchained legacy lines."""
         if self._decision_line_count is None or self._deviation_line_count is None:
-            return True, "No baseline snapshot — cannot verify."
+            return None
 
         current_decision = self._count_lines(self._decision_log)
         current_deviation = self._count_lines(self._deviation_log)
@@ -132,12 +154,10 @@ class DecisionLogger:
         baseline_deviation = self._deviation_line_count
 
         if current_decision < baseline_decision:
-            return False, (f"decision_log.jsonl shrank: {baseline_decision} → {current_decision}")
+            return f"decision_log.jsonl shrank: {baseline_decision} → {current_decision}"
         if current_deviation < baseline_deviation:
-            return False, (
-                f"deviation_log.jsonl shrank: {baseline_deviation} → {current_deviation}"
-            )
-        return True, "Append-only integrity verified."
+            return f"deviation_log.jsonl shrank: {baseline_deviation} → {current_deviation}"
+        return None
 
     def read_decisions(self) -> list[dict[str, Any]]:
         """Read all decision log entries."""

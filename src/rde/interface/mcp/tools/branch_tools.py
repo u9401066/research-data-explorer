@@ -2436,6 +2436,7 @@ def _execute_autoresearch_analysis_contract(
         }
 
     from rde.infrastructure.adapters import get_analysis_delegator
+    from rde.infrastructure.adapters.analysis_delegator import describe_fallback
     from rde.interface.mcp.tools._shared import ensure_dataset
     from rde.interface.mcp.tools.analysis_tools import (
         _format_advanced_analysis_output,
@@ -2563,6 +2564,8 @@ def _execute_autoresearch_analysis_contract(
         result = delegator.run_analysis(analysis_df, analysis_type, config)
         source = str(result.get("source") or "unknown")
         analysis_result = result.get("result") or {}
+        delegation = result.get("delegation")
+        fallback_note = describe_fallback(delegation)
         metrics = _metrics_from_live_analysis_result(
             analysis_result,
             row_count=int(entry.dataset.row_count or len(entry.dataframe)),
@@ -2592,6 +2595,7 @@ def _execute_autoresearch_analysis_contract(
             "analysis_contract": contract,
             "config": config,
             "source": source,
+            **({"delegation": delegation} if delegation else {}),
             "analysis_result": analysis_result,
             "plausibility_notes": plausibility_notes,
             "plausibility_summary": plausibility_summary,
@@ -2733,6 +2737,8 @@ def _execute_autoresearch_analysis_contract(
             rendered += "\n\n## Figure fallback warnings\n" + "\n".join(
                 f"- {warning}" for warning in figure_warnings
             )
+        if fallback_note:
+            rendered += "\n\n" + fallback_note
         if derived_notes:
             rendered += "\n\n## Branch-derived variables\n" + "\n".join(
                 f"- {note}" for note in derived_notes
