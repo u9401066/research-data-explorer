@@ -5,6 +5,7 @@ import hashlib
 import json
 import uuid
 
+import httpx
 import pytest
 
 from rde.application.pipeline import PipelinePhase
@@ -130,3 +131,35 @@ def test_render_failure_keeps_complete_numerical_evidence(tmp_path, monkeypatch)
     attempt = json.loads(numerical[0].with_name("render-attempt.json").read_text())
     assert attempt["status"] == "failed"
     assert "Synthetic renderer failure" in attempt["error"]
+
+
+def test_failed_delegation_reaches_output_artifacts_and_decision_log(tmp_path, monkeypatch):
+    import rde.infrastructure.adapters as adapters
+
+    project, _, _, args = setup(tmp_path, monkeypatch, "logistic_regression")
+    engine = adapters.get_analysis_delegator()
+    engine._automl_available = True
+
+    def fail(*_args):
+        response = httpx.Response(
+            500, request=httpx.Request("POST", "http://localhost:8003/analyze")
+        )
+        response.raise_for_status()
+
+    monkeypatch.setattr(engine, "_run_automl", fail)
+    text = call("run_advanced_analysis", args)
+    assert "HTTP 500" in text
+
+    phase = project.artifacts_dir / PipelinePhase.EXECUTE_EXPLORATION.value
+    (raw,) = phase.glob("advanced_analysis_*.json")
+    delegation = json.loads(raw.read_text(encoding="utf-8"))["delegation"]
+    assert (delegation["status"], delegation["http_status"]) == ("failed", 500)
+    (markdown,) = phase.glob("advanced_analysis_*.md")
+    assert "HTTP 500" in markdown.read_text(encoding="utf-8")
+
+    logger = get_session().get_logger(project.id)
+    entry = next(
+        row for row in logger.read_decisions() if row["tool_used"] == "run_advanced_analysis"
+    )
+    assert entry["parameters"]["delegation"] == delegation
+    assert logger.verify_append_only()[0]

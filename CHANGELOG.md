@@ -6,6 +6,8 @@ The Python package and VS Code extension share the release version.
 
 ## [0.7.0] - experimental candidate
 
+- New decision and deviation log entries are hash-chained, with the latest digest kept in a separate head file. Edits, deletion, reordering and truncation stay detectable after a restart (H-010). Entries written earlier are reported as `legacy_unverified`. The chain has no secret key, so it cannot stop someone who can rewrite both files.
+- When automl-stat-mcp fails and the local engine is used instead, the failure type and HTTP status are kept in the tool output, artifacts and decision log. Response bodies and messages that could quote data are left out.
 - `paragraph-v3` adds typed action purposes and fields, five compact native summaries, structured author-selected evidence and a separate editorial veto. Each repair targets an identified sentence, and exhausted paragraphs can be revisited after the first pass. [Revision and review contract](docs/analysis-catalog.md#typed-authoring-and-independent-editorial-feedback)
 - New v3 runs distinguish follow-up questions from independent checks and seal a twelve-attempt limit. Reviews verify Chinese numeric expressions, claim substrings and evidence scope. Compact paragraph and sentence schemas bound revision size.
 - The opt-in `paragraph-v2` protocol lets a resident author and revise twenty short paragraphs across five chapters. Each action and revision has separate feedback and replay. Assembly retains model-authored text, its raw UTF-8 hashes and the bindings used to render each citation.

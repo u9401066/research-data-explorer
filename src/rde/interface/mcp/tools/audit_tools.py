@@ -216,7 +216,8 @@ def register_audit_tools(server: Any) -> None:
             # ── 4. Decision traceability (H-009, H-010) ─────────────
             max_score += 15
             decisions = logger.read_decisions()
-            append_ok, append_msg = logger.verify_append_only()
+            integrity, _ = logger.integrity_status()
+            append_ok = integrity != "failed"
             trace_score = 0
             if decisions:
                 trace_score += 10
@@ -229,7 +230,7 @@ def register_audit_tools(server: Any) -> None:
                     "score": trace_score,
                     "max": 15,
                     "passed": trace_score >= 10,
-                    "details": f"{len(decisions)} decisions, append-only={'✅' if append_ok else '❌'}",
+                    "details": f"{len(decisions)} decisions, append-only={'✅' if append_ok else '❌'} ({integrity})",
                 }
             )
 
@@ -907,6 +908,8 @@ def register_audit_tools(server: Any) -> None:
                         included_files.append(filename)
 
             # Copy decision log
+            from rde.application.log_chain import head_path
+
             decision_src = store.get_path(PipelinePhase.EXECUTE_EXPLORATION, "decision_log.jsonl")
             if decision_src.exists():
                 shutil.copy2(decision_src, handoff_dir / "decision_log.jsonl")
@@ -916,6 +919,13 @@ def register_audit_tools(server: Any) -> None:
             if deviation_src.exists():
                 shutil.copy2(deviation_src, handoff_dir / "deviation_log.jsonl")
                 included_files.append("deviation_log.jsonl")
+
+            # Recipients need the heads to verify the copied logs (H-010).
+            for log_src in (decision_src, deviation_src):
+                head_src = head_path(log_src)
+                if head_src.exists():
+                    shutil.copy2(head_src, handoff_dir / head_src.name)
+                    included_files.append(head_src.name)
 
             # Copy figures if they exist
             figures_dir = project.output_dir / "figures"
@@ -1016,9 +1026,12 @@ def register_audit_tools(server: Any) -> None:
 
             # H-010: Append-Only Logs
             lines.append("\n## [H-010] Append-Only Logs")
-            append_ok, append_msg = logger.verify_append_only()
-            if append_ok:
+            integrity, append_msg = logger.integrity_status()
+            if integrity == "verified":
                 lines.append("✅ 日誌完整性驗證通過")
+            elif integrity == "legacy_unverified":
+                lines.append(f"⚠️ 舊格式日誌，無法驗證既有內容 — {append_msg}")
+                all_ok = False
             else:
                 lines.append(f"❌ 日誌完整性驗證失敗 — {append_msg}")
                 all_ok = False

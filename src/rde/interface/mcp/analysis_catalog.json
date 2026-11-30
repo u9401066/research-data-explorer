@@ -19,11 +19,15 @@
     },
     {
       "path": "src/rde/application/decision_logger.py",
-      "sha256": "b00612e39483f7e5649820283e422444f9dd7de8b041d3e3f1b220ff8bfeb3c3"
+      "sha256": "5dae8283116a00f97e1533338a6c48eb812ae62a322eaf74b121eb3c3f1b055d"
     },
     {
       "path": "src/rde/application/dto/__init__.py",
       "sha256": "98773cc9a0def75d7af1ffe1c960a26ef4157b7bb3970390cd85e7341f6a344b"
+    },
+    {
+      "path": "src/rde/application/log_chain.py",
+      "sha256": "130bda0dfa7e218408ece4a2413bcd0564e89e9f6cff76f9bfe861d4698e356f"
     },
     {
       "path": "src/rde/application/pipeline/__init__.py",
@@ -231,7 +235,7 @@
     },
     {
       "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-      "sha256": "a3a0a3eb148c17fe094c34e6b654e4c2a1ab94d306d2339c04bf60a40cbf6aac"
+      "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
     },
     {
       "path": "src/rde/infrastructure/adapters/automl_gateway.py",
@@ -807,15 +811,15 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-      "sha256": "381d694745a5d260c2d0d6d07e3312999531ab7aabc95f88e0d83ed16af44aa4"
+      "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
     },
     {
       "path": "src/rde/interface/mcp/tools/audit_tools.py",
-      "sha256": "55ea942e2fe7c3e7c9d8235b9085feabf796f9a98ba08632853ecb9183fd608c"
+      "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
     },
     {
       "path": "src/rde/interface/mcp/tools/branch_tools.py",
-      "sha256": "d1b24312ebac7c30f2c7b52f322d0c1a88d5ffaf4b7b6248c3ea71481e89765b"
+      "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
     },
     {
       "path": "src/rde/interface/mcp/tools/clinical_proposal.py",
@@ -2859,7 +2863,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "381d694745a5d260c2d0d6d07e3312999531ab7aabc95f88e0d83ed16af44aa4"
+          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
         }
       ]
     },
@@ -3069,7 +3073,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "381d694745a5d260c2d0d6d07e3312999531ab7aabc95f88e0d83ed16af44aa4"
+          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
         },
         {
           "path": "src/rde/infrastructure/adapters/scipy_engine.py",
@@ -8932,7 +8936,7 @@
         },
         {
           "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-          "sha256": "a3a0a3eb148c17fe094c34e6b654e4c2a1ab94d306d2339c04bf60a40cbf6aac"
+          "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
         }
       ]
     },
@@ -10135,7 +10139,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/branch_tools.py",
-          "sha256": "d1b24312ebac7c30f2c7b52f322d0c1a88d5ffaf4b7b6248c3ea71481e89765b"
+          "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
         }
       ]
     },
@@ -10851,7 +10855,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/audit_tools.py",
-          "sha256": "55ea942e2fe7c3e7c9d8235b9085feabf796f9a98ba08632853ecb9183fd608c"
+          "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
         },
         {
           "path": "src/rde/interface/mcp/tools/publication_tools.py",
@@ -10860,5 +10864,5 @@
       ]
     }
   ],
-  "catalog_sha256": "4db0cf8a95db93b989df65e1e6e08e6fed7194bbc4046041af5c8f3ee7f40226"
+  "catalog_sha256": "e0d1092c61b6d4770033a0bf4e4ba0654fe8e3815b61561110b703daa558e3fa"
 }
