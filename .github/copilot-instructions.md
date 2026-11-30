@@ -56,7 +56,7 @@ RDE serves non-data-scientists who bring real datasets but may not know which an
 
 ### 2. automl-stat-mcp (Execution Engine)
 重量級統計分析引擎。透過 Docker 服務運行（localhost:8002）。
-RDE 透過 `AnalysisDelegator` 自動委派。
+計畫用 `analysis_engine` 鎖定引擎，預設 `local`；鎖定 `automl-stat-mcp` 但無法執行時會停止，不會自動改用本地引擎。要改用本地引擎，必須提供 `engine_deviation_reason`，系統會寫入 deviation log。
 
 automl-stat-mcp is optional. VSIX users can complete the core report flow through local-lite fallback when Docker is unavailable.
 
@@ -74,7 +74,7 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 | 「只想看概況」 | Quick Explore |
 | 「比較兩組差異」 | Phase 0-7 → compare_groups → Phase 9-12 |
 | 「做 Table 1」 | Phase 0-7 → generate_table_one → Phase 9-12 |
-| 「跑進階分析」 | Phase 8: `run_advanced_analysis`（automl 可用時委派，否則 local-lite fallback） |
+| 「跑進階分析」 | Phase 8: `run_advanced_analysis`（使用計畫鎖定的引擎） |
 | 「目前進度？」 | get_pipeline_status |
 | 「產出報告」 | Phase 10 assemble_report |
 | 「匯出 Word/PDF」 | Phase 10 export_report |
@@ -87,13 +87,13 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 | H-001 | 檔案大小 < 500MB | 自動拒絕 |
 | H-002 | 格式白名單 | 自動拒絕 |
 | H-003 | 最低樣本量: n ≥ 10 | 樣本量 n < 10 時自動拒絕統計分析 |
-| H-004 | PII 偵測 | 預設拒絕載入；僅可明確 override |
+| H-004 | PII 偵測 | 預設拒絕載入；放行須有專案和理由，並先留下紀錄 |
 | H-005 | 報告完整性 | 檢查必備章節 |
 | H-006 | 輸出清除敏感路徑 | 自動清除 |
-| H-007 | Plan Lock | Phase 6+ 需鎖定計畫 |
+| H-007 | Plan Lock | Phase 8+ 需鎖定計畫 |
 | H-008 | Artifact Gate | 前一 Phase 必須完成 |
 | H-009 | Decision Logging | Phase 8 自動記錄 |
-| H-010 | Append-Only Logs | decision/deviation log 不可修改 |
+| H-010 | Append-Only Logs | decision、deviation 和 PII 放行紀錄不可修改 |
 
 ### 統計提醒 (Soft Constraints)
 
@@ -114,7 +114,7 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 
 ## automl-stat-mcp 委派邏輯
 
-進階分析會在 automl 可用時委派；不可用時先降級為 local-lite / 本地引擎：
+只有計畫鎖定 `automl-stat-mcp` 時，才會使用下表的服務端點；預設使用本地引擎：
 
 | 分析 | 引擎 | 端點 |
 |------|------|------|
@@ -142,7 +142,8 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 - Phase 3 uses `align_concept(confirm=true)` only after concept-schema review.
 - Phase 4 is two-step: `propose_analysis_plan(confirm=false)` generates the greedy blueprint/review artifacts, then `propose_analysis_plan(confirm=true)` confirms them after user review.
 - Phase 5+6 uses `register_analysis_plan(confirm=true)` to perform plan review and lock the Phase 6 plan in one governed call.
-- `load_dataset()` / `run_intake()` 偵測疑似 PII 時預設拒絕；只有 `allow_pii=true` 可覆蓋，而且回覆中必須明確警告
+- `load_dataset()` / `run_intake()` 偵測疑似 PII 時預設拒絕；只有 `allow_pii=true` 可覆蓋，而且回覆中必須明確警告。放行時必須有專案，並在 `pii_release_reason` 說明理由（不可填入個資）；系統會先寫入 `phase_01_data_intake/pii_release_log.jsonl`，再載入資料
+- 審查要補入分析時，`register_analysis_plan` 不會鎖定計畫。必須讓使用者檢視補入項目，同意後才用相同參數加上 `expected_expansion_sha256` 重新呼叫
 - `decision_log.jsonl` 與 `deviation_log.jsonl` 位於 `artifacts/phase_08_execute_exploration/`
 - 測試與回歸驗證請使用 `python3 -m pytest -q`
 

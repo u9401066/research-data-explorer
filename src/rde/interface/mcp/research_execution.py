@@ -87,6 +87,9 @@ def preserve_execution_binding(project, plan):
     previous = _plan_document(project)
     if not isinstance(previous, dict) or REQUIRED_BINDING not in previous:
         return plan
+    if "analysis_engine" not in previous:
+        # Bound before engines were recorded; adding one now would change it.
+        plan = {key: value for key, value in plan.items() if key != "analysis_engine"}
     if _scientific_plan(previous) != _scientific_plan(plan):
         raise ValueError("IMMUTABLE_RECORD: bound execution methods cannot be replaced")
     return {**plan, REQUIRED_BINDING: previous[REQUIRED_BINDING]}

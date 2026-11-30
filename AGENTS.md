@@ -145,7 +145,7 @@ RDE 透過 Anti-Corruption Layer (`AutomlGateway`) 呼叫。
 | `analyze_variable` | 單變數分析（委派 AnalyzeVariableUseCase） |
 | `compare_groups` | 組間比較（自動選擇檢定方法） |
 | `correlation_matrix` | 相關性分析矩陣（含 S-007 VIF 檢查） |
-| `run_advanced_analysis` | 進階分析（自動委派 automl-stat-mcp） |
+| `run_advanced_analysis` | 進階分析（使用計畫鎖定的引擎） |
 | `run_repeated_measures` | 重複測量分析（ANOVA / 配對檢定） |
 | `create_visualization` | 生成圖表 |
 | `log_deviation` | 記錄計畫偏離（偏離計畫時必須呼叫！） |
@@ -196,6 +196,9 @@ RDE 透過 Anti-Corruption Layer (`AutomlGateway`) 呼叫。
 
 ### Phase Gate Rules
 - ⛔ **Phase 6 (Plan) 鎖定後**：Phase 8+ 的任何操作偏離計畫 → 必須 `log_deviation()`
+- ⛔ **Engine Lock**：計畫用 `analysis_engine` 鎖定引擎，預設 `local`；鎖定 `automl-stat-mcp` 但無法執行時會停止，不會自動改用本地引擎。要改用本地引擎，必須提供 `engine_deviation_reason`，系統會寫入 deviation log。
+- ⛔ **Plan Expansion**：審查要補入分析時，`register_analysis_plan` 不會鎖定計畫。必須讓使用者檢視補入項目，同意後才用相同參數加上 `expected_expansion_sha256` 重新呼叫
+- ⛔ **PII Release**：放行時必須有專案，並在 `pii_release_reason` 說明理由（不可填入個資）；系統會先寫入 `phase_01_data_intake/pii_release_log.jsonl`，再載入資料
 - ⛔ **Artifact Gate**：前一 Phase 的 artifacts 必須存在才能進入下一 Phase
 - ⛔ **Decision Logging**：Phase 8 每個分析操作自動寫入 decision_log.jsonl
 - ⛔ **User Confirmation**：Phase 3 (概念對齊) 和 Phase 4 (創意發想) 和 Phase 5 (計畫完整性審查) 和 Phase 6 (計畫) 必須用戶確認
@@ -302,31 +305,31 @@ init_project(mode="quick_explore") → run_intake → build_schema → profile_d
 |----|------|-------|-------|
 | H-001 | File Size Guard | 1 | 檔案 > 500MB → 拒絕 |
 | H-002 | Format Whitelist | 1 | 僅 CSV/Excel/Parquet/SAS/SPSS/Stata/TSV |
-| H-003 | Min Sample Size | 5, 6 | n < 10 → 拒絕統計分析 |
-| H-004 | PII Detection | 1, 2 | 偵測 PII → 預設拒絕載入；僅可明確 override |
-| H-005 | Report Integrity | 8 | 報告必須含所有必要章節 |
-| H-006 | Output Sanitization | 8 | 清除敏感路徑 |
-| H-007 | Plan Lock | 6+ | 必須有已鎖定的 plan 才能執行分析 |
+| H-003 | Min Sample Size | 7, 8 | n < 10 → 拒絕統計分析 |
+| H-004 | PII Detection | 1 | 偵測 PII → 預設拒絕載入；放行須有專案和理由，並先留下紀錄 |
+| H-005 | Report Integrity | 10 | 報告必須含所有必要章節 |
+| H-006 | Output Sanitization | 10 | 清除敏感路徑 |
+| H-007 | Plan Lock | 8+ | 必須有已鎖定的 plan 才能執行分析 |
 | H-008 | Artifact Gate | all | 前一 phase artifacts 必須存在 |
-| H-009 | Decision Logging | 6 | 每個分析操作必須寫入 log |
-| H-010 | Append-Only Logs | all | decision_log 和 deviation_log 不可修改 |
+| H-009 | Decision Logging | 8 | 每個分析操作必須寫入 log |
+| H-010 | Append-Only Logs | all | decision、deviation 和 PII 放行紀錄不可修改；新紀錄以 hash chain 檢查 |
 
 ### Soft Constraints（Agent 提醒，用戶可決定）
 
 | ID | Name | Phase | Guidance |
 |----|------|-------|----------|
-| S-001 | Normality Check | 5, 6 | 非常態 → 建議無母數檢定 |
-| S-002 | Multiple Comparisons | 6 | 多組 → Bonferroni/FDR |
-| S-003 | Viz Advisor | 6 | 根據變數型別建議圖表 |
-| S-004 | Transform Hint | 6 | 偏態 → log/sqrt |
-| S-005 | Missing Pattern | 5 | MCAR/MAR/MNAR 判斷 |
-| S-006 | Outlier Strategy | 5 | 極端值處理策略 |
-| S-007 | Collinearity | 5, 6 | VIF > 10 → 警告 |
-| S-008 | Sample Balance | 5, 6 | 組間 N 差距大 → 修正 |
-| S-009 | Effect Size | 6 | 統計顯著 ≠ 臨床意義 |
-| S-010 | 不確定性解讀 | 6 | 依校正 p 與明訂 alpha，檢視估計／區間與臨床重要差異；不可用觀察效應的事後 power 解釋未顯著 |
-| S-011 | Plan Deviation | 6 | 操作偏離計畫 → 提醒記錄 |
-| S-012 | Sensitivity Hint | 7 | 主要結果 → 建議敏感度分析 |
+| S-001 | Normality Check | 7, 8 | 非常態 → 建議無母數檢定 |
+| S-002 | Multiple Comparisons | 8 | 多組 → Bonferroni/FDR |
+| S-003 | Viz Advisor | 8 | 根據變數型別建議圖表 |
+| S-004 | Transform Hint | 8 | 偏態 → log/sqrt |
+| S-005 | Missing Pattern | 7 | MCAR/MAR/MNAR 判斷 |
+| S-006 | Outlier Strategy | 7 | 極端值處理策略 |
+| S-007 | Collinearity | 7, 8 | VIF > 10 → 警告 |
+| S-008 | Sample Balance | 7, 8 | 組間 N 差距大 → 修正 |
+| S-009 | Effect Size | 8 | 統計顯著 ≠ 臨床意義 |
+| S-010 | 不確定性解讀 | 8 | 依校正 p 與明訂 alpha，檢視估計／區間與臨床重要差異；不可用觀察效應的事後 power 解釋未顯著 |
+| S-011 | Plan Deviation | 8 | 操作偏離計畫 → 提醒記錄 |
+| S-012 | Sensitivity Hint | 9 | 主要結果 → 建議敏感度分析 |
 
 ## Decision Tree
 
@@ -338,13 +341,13 @@ init_project(mode="quick_explore") → run_intake → build_schema → profile_d
 「比較兩組差異」           → Phase 0-7 → compare_groups → Phase 9-12
 「做 Table 1」            → Phase 0-7 → generate_table_one → Phase 9-12
 「看相關性」               → Phase 0-7 → correlation_matrix → Phase 9-12
-「跑複雜統計模型」         → Phase 8 委派 automl-stat-mcp
+「跑複雜統計模型」         → Phase 8 run_advanced_analysis（使用計畫鎖定的引擎）
 「目前進度？」             → get_pipeline_status
 「決策紀錄？」             → get_decision_log
 「為什麼改了方法？」       → get_deviation_log
-「產出報告」               → Phase 8 assemble_report
-「報告品質如何？」         → Phase 9 run_audit
-「要給 paper 用」          → Phase 10 export_handoff
+「產出報告」               → Phase 10 assemble_report
+「報告品質如何？」         → Phase 11 run_audit
+「要給 paper 用」          → Phase 12 export_handoff
 ```
 
 ## Artifact Awareness

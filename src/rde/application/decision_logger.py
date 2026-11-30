@@ -1,10 +1,12 @@
 """Decision Logger — Append-only audit trail for the EDA pipeline.
 
-Provides two append-only JSONL logs:
+Provides three append-only JSONL logs:
   - decision_log.jsonl: Records every analysis decision during Phase 8
   - deviation_log.jsonl: Records deviations from the registered plan
+  - pii_release_log.jsonl (Phase 1): Records each release of suspected PII. It
+    is separate because a decision entry would count as Phase 8 work.
 
-Both logs are append-only (H-010). New entries are hash-chained; see log_chain.
+All logs are append-only (H-010). New entries are hash-chained; see log_chain.
 """
 
 from __future__ import annotations
@@ -55,6 +57,9 @@ class DecisionLogger:
         phase_dir = artifacts_dir / PipelinePhase.EXECUTE_EXPLORATION.value
         self._decision_log = phase_dir / "decision_log.jsonl"
         self._deviation_log = phase_dir / "deviation_log.jsonl"
+        self._pii_release_log = (
+            artifacts_dir / PipelinePhase.DATA_INTAKE.value / "pii_release_log.jsonl"
+        )
         self._decision_line_count: int | None = None
         self._deviation_line_count: int | None = None
 
@@ -113,6 +118,33 @@ class DecisionLogger:
         self._append(self._deviation_log, asdict(entry))
         return entry
 
+    def log_pii_release(
+        self, *, tool: str, source: dict[str, Any], columns: list[str], reason: str
+    ) -> dict[str, Any]:
+        """Record a release of suspected PII before the data is made available.
+
+        Raises ValueError if earlier records were damaged, so the caller must
+        not release the data. Only column names are stored, never values.
+        """
+        entry = {
+            "timestamp": datetime.now().isoformat(),
+            "tool": tool,
+            "source": source,
+            "columns": columns,
+            "reason": reason,
+        }
+        before = log_chain.append(self._pii_release_log, entry)
+        if before.status == "failed":
+            raise ValueError(f"[H-010] {before.message}")
+        return entry
+
+    def read_pii_releases(self) -> list[dict[str, Any]]:
+        """Read all PII release entries."""
+        if not self._pii_release_log.exists():
+            return []
+        lines = self._pii_release_log.read_text(encoding="utf-8").splitlines()
+        return [json.loads(line) for line in lines if line.strip()]
+
     def snapshot_line_counts(self) -> tuple[int, int]:
         """Snapshot current line counts for H-010 verification."""
         self._decision_line_count = self._count_lines(self._decision_log)
@@ -130,7 +162,10 @@ class DecisionLogger:
 
     def integrity_status(self) -> tuple[str, str]:
         """Return verified, legacy_unverified or failed, with details (H-010)."""
-        states = [log_chain.inspect(log) for log in (self._decision_log, self._deviation_log)]
+        states = [
+            log_chain.inspect(log)
+            for log in (self._decision_log, self._deviation_log, self._pii_release_log)
+        ]
         failures = [state.message for state in states if state.status == "failed"]
         shrunk = self._shrunk_since_snapshot()
         if shrunk and not failures:

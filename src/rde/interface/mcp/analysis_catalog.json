@@ -19,7 +19,7 @@
     },
     {
       "path": "src/rde/application/decision_logger.py",
-      "sha256": "5dae8283116a00f97e1533338a6c48eb812ae62a322eaf74b121eb3c3f1b055d"
+      "sha256": "9e4b61939e85b304b039806837790e7088ab992ca982347562e9e95aa5651a4b"
     },
     {
       "path": "src/rde/application/dto/__init__.py",
@@ -235,7 +235,7 @@
     },
     {
       "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-      "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
+      "sha256": "53bef578d41d4655d64e50942badba8adb080a52344336d24996220b1ec0d62f"
     },
     {
       "path": "src/rde/infrastructure/adapters/automl_gateway.py",
@@ -679,7 +679,7 @@
     },
     {
       "path": "src/rde/interface/mcp/research_execution.py",
-      "sha256": "168f18e86f4dddd603f315555be71cd52300ac2d99cb8e5da6a32bf88bff9b35"
+      "sha256": "71e994b65997711ee4183fb7a3ebae70cc458d02483b3729febebe7938db396f"
     },
     {
       "path": "src/rde/interface/mcp/research_plans.py",
@@ -774,6 +774,10 @@
       "sha256": "f5d3f98fa982688298c9ee6815d59a8c4bcbc5e20a9dae33a5ed19390d378d8c"
     },
     {
+      "path": "src/rde/interface/mcp/tools/_shared/engine_policy.py",
+      "sha256": "807324dd9d0054269dd4e1a88effebe6726cefd2e86ccfc994c2bc5ebcc61f71"
+    },
+    {
       "path": "src/rde/interface/mcp/tools/_shared/formatting.py",
       "sha256": "c73b091b98a9f217ee723b34dc34c6c8e78426d3a50ce2c0581094f979c6e52f"
     },
@@ -811,15 +815,15 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-      "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+      "sha256": "88840602ffda06d13256e98361b0a3e08a17a22ed0f2e405b5790321f1bc8210"
     },
     {
       "path": "src/rde/interface/mcp/tools/audit_tools.py",
-      "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
+      "sha256": "cfbba3e23a32e3bbf327525e499920c3a5ae35e09732e8065041985474359d07"
     },
     {
       "path": "src/rde/interface/mcp/tools/branch_tools.py",
-      "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
+      "sha256": "b7735bc5d680520d24ecb7e46bd63db9d25e4f0391f72e7878268c568152756a"
     },
     {
       "path": "src/rde/interface/mcp/tools/clinical_proposal.py",
@@ -835,7 +839,7 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/discovery_tools.py",
-      "sha256": "e30e1c03e4cf1e64591e3f80cbdb3d3982f8210a6983a32e8ef1dd166331a510"
+      "sha256": "94385b44c0abb48584827df41c96932d1c955f66df89aae76e1df328a4575b0e"
     },
     {
       "path": "src/rde/interface/mcp/tools/evidence_tools.py",
@@ -847,7 +851,7 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/plan_tools.py",
-      "sha256": "5c773ad36be1bd26889e2e1d59413cbbcbe7aa4b7034977bc815b7da75eb19dc"
+      "sha256": "766a3e874a25023a5b5116b2befbc957d2f1f341658e5667c6685473731ae137"
     },
     {
       "path": "src/rde/interface/mcp/tools/prediction_tools.py",
@@ -1112,6 +1116,18 @@
               "default": null,
               "title": "Privacy"
             },
+            "pii_release_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Pii Release Reason"
+            },
             "execution_key": {
               "anyOf": [
                 {
@@ -1225,7 +1241,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/discovery_tools.py",
-          "sha256": "e30e1c03e4cf1e64591e3f80cbdb3d3982f8210a6983a32e8ef1dd166331a510"
+          "sha256": "94385b44c0abb48584827df41c96932d1c955f66df89aae76e1df328a4575b0e"
         },
         {
           "path": "src/rde/interface/mcp/tools/profiling_tools.py",
@@ -2863,7 +2879,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+          "sha256": "88840602ffda06d13256e98361b0a3e08a17a22ed0f2e405b5790321f1bc8210"
         }
       ]
     },
@@ -3073,7 +3089,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/analysis_tools.py",
-          "sha256": "c7e09f988a9985bf1ece5e36d124bdf620be0a956f4a3d8357dcbd5619899ab4"
+          "sha256": "88840602ffda06d13256e98361b0a3e08a17a22ed0f2e405b5790321f1bc8210"
         },
         {
           "path": "src/rde/infrastructure/adapters/scipy_engine.py",
@@ -8851,6 +8867,18 @@
               "default": null,
               "title": "Clinical Options"
             },
+            "engine_deviation_reason": {
+              "anyOf": [
+                {
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "default": null,
+              "title": "Engine Deviation Reason"
+            },
             "execution_key": {
               "anyOf": [
                 {
@@ -8936,7 +8964,7 @@
         },
         {
           "path": "src/rde/infrastructure/adapters/analysis_delegator.py",
-          "sha256": "06e13a4cdf7aef73491f04ac5cd45ccb603430bef4c25c0fcdefc85948f2d609"
+          "sha256": "53bef578d41d4655d64e50942badba8adb080a52344336d24996220b1ec0d62f"
         }
       ]
     },
@@ -10139,7 +10167,7 @@
       "contract_sources": [
         {
           "path": "src/rde/interface/mcp/tools/branch_tools.py",
-          "sha256": "7d003d4e9418bda985f2321da75d3d459f159d75badd14cbe57f20a9e9daa048"
+          "sha256": "b7735bc5d680520d24ecb7e46bd63db9d25e4f0391f72e7878268c568152756a"
         }
       ]
     },
@@ -10855,7 +10883,7 @@
         },
         {
           "path": "src/rde/interface/mcp/tools/audit_tools.py",
-          "sha256": "cb052d61f80f14b10dfdd59d007e1c1cb8c9bd898ddce8fef6e943e0e9e9499c"
+          "sha256": "cfbba3e23a32e3bbf327525e499920c3a5ae35e09732e8065041985474359d07"
         },
         {
           "path": "src/rde/interface/mcp/tools/publication_tools.py",
@@ -10864,5 +10892,5 @@
       ]
     }
   ],
-  "catalog_sha256": "e0d1092c61b6d4770033a0bf4e4ba0654fe8e3815b61561110b703daa558e3fa"
+  "catalog_sha256": "2f2ea129b281b8a828b9fb04a64d52290321b530c1692864ce66aee4511ff96d"
 }

@@ -5,6 +5,7 @@ All tools return markdown strings.
 
 from __future__ import annotations
 
+import hashlib
 import json
 import math
 from typing import Any
@@ -365,6 +366,14 @@ def _merge_methodology_expansion(
         added_labels.append(family)
 
     return merged, added_labels
+
+
+def _expansion_sha256(payload: dict[str, Any]) -> str:
+    """Identify the exact expanded plan a user is asked to confirm."""
+    canonical = json.dumps(
+        payload, ensure_ascii=False, sort_keys=True, separators=(",", ":"), default=str
+    )
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
 def _render_greedy_plan_markdown(
@@ -1181,6 +1190,8 @@ def register_plan_tools(server: Any) -> None:
         allow_methodology_override: bool = False,
         confirm: bool = False,
         expected_review_sha256: str | None = None,
+        analysis_engine: str = "local",
+        expected_expansion_sha256: str | None = None,
     ) -> str:
         """註冊分析計畫（Phase 6 — Plan Registration）。
 
@@ -1196,6 +1207,8 @@ def register_plan_tools(server: Any) -> None:
             allow_methodology_override: 若 plan 明顯低於方法學最低覆蓋要求，是否仍強制允許鎖定（預設 false）
             confirm: false 回傳有限 OLS/兩組配套的唯讀 exact review；true 才會鎖定
             expected_review_sha256: 新證據契約必須傳入 readonly review 的 portable SHA；重新核對相同來源內容、角色、計畫與政策後才鎖定。未傳沿用舊通用契約，不能當新政策的 fallback
+            analysis_engine: 可委派的進階分析要用的引擎: local（預設）或 automl-stat-mcp；鎖定後不會自動更換
+            expected_expansion_sha256: 審查要補入分析時不會鎖定，會先回傳完整清單和 SHA；使用者確認後，用相同參數加上這個 SHA 重新呼叫
         """
         from rde.interface.mcp.tools._shared import (
             log_tool_call,
@@ -1215,8 +1228,17 @@ def register_plan_tools(server: Any) -> None:
                 "alpha": alpha,
                 "missing_strategy": missing_strategy,
                 "allow_methodology_override": allow_methodology_override,
+                "analysis_engine": analysis_engine,
             },
         )
+
+        from rde.infrastructure.adapters.analysis_delegator import ANALYSIS_ENGINES
+
+        if analysis_engine not in ANALYSIS_ENGINES:
+            return fmt_error(
+                f"analysis_engine 必須是 {' 或 '.join(ANALYSIS_ENGINES)}。",
+                code="INVALID_ANALYSIS_ENGINE",
+            )
 
         ok, msg, project = ensure_project_context(project_id)
         if not ok:
@@ -1657,6 +1679,7 @@ def register_plan_tools(server: Any) -> None:
                     return fmt_error(f"Target-trial source review failed: {error}")
             planner = None
             auto_expanded_labels: list[str] = []
+            expansion_sha256: str | None = None
             if (
                 dataset is not None
                 and not prediction_only
@@ -1695,6 +1718,7 @@ def register_plan_tools(server: Any) -> None:
                         include_advanced=True,
                         include_visualizations=True,
                     )
+                    requested_analyses = analyses
                     analyses, auto_expanded_labels = _merge_methodology_expansion(
                         analyses,
                         list(proposal.plan_blueprint),
@@ -1712,7 +1736,49 @@ def register_plan_tools(server: Any) -> None:
                             _render_methodology_review_markdown(methodology_review_dict),
                             "先使用 `propose_analysis_plan()` 生成 reviewed blueprint，或以 `allow_methodology_override=true` 明示覆蓋。",
                         )
+                    if auto_expanded_labels:
+                        # The user confirmed only the requested analyses.
+                        expansion = {
+                            "project_id": project.id,
+                            "dataset_id": dataset.id,
+                            "requested_analyses": requested_analyses,
+                            "expanded_analyses": analyses,
+                            "alpha": alpha,
+                            "missing_strategy": missing_strategy,
+                            "multiple_comparison_method": multiple_comparison_method,
+                            "analysis_engine": analysis_engine,
+                        }
+                        expansion_sha256 = _expansion_sha256(expansion)
+                        if expected_expansion_sha256 != expansion_sha256:
+                            store.save(
+                                PipelinePhase.PLAN_COMPLETENESS_REVIEW,
+                                "analysis_plan_expansion.json",
+                                {
+                                    **expansion,
+                                    "expansion_sha256": expansion_sha256,
+                                    "status": "awaiting_user_confirmation",
+                                },
+                            )
+                            added = analyses[len(requested_analyses) :]
+                            return fmt_error(
+                                "計畫尚未鎖定：方法學審查要補入分析，需要使用者確認。",
+                                "補入項目:\n"
+                                + json.dumps(added, ensure_ascii=False, indent=2, default=str)
+                                + f"\n\nexpansion_sha256: {expansion_sha256}\n"
+                                "完整內容: analysis_plan_expansion.json",
+                                "讓使用者檢視補入項目。同意後，用相同參數加上 "
+                                f'expected_expansion_sha256="{expansion_sha256}" 重新呼叫；'
+                                "不同意就修改 analyses，或經使用者同意後使用 "
+                                "allow_methodology_override=true。",
+                                code="PLAN_EXPANSION_CONFIRMATION_REQUIRED",
+                            )
                 methodology_review_dict = review.to_dict()
+            if expected_expansion_sha256 is not None and expansion_sha256 is None:
+                return fmt_error(
+                    "計畫尚未鎖定：這次沒有需要確認的補入項目，expected_expansion_sha256 已不適用。",
+                    suggestion="重新檢視目前的計畫，再移除 expected_expansion_sha256 後呼叫。",
+                    code="PLAN_EXPANSION_STALE",
+                )
             if planner is None:
                 from rde.domain.services.autonomous_eda_planner import AutonomousEDAPlanner
 
@@ -1844,11 +1910,17 @@ def register_plan_tools(server: Any) -> None:
                 "alpha": alpha,
                 "missing_strategy": missing_strategy,
                 "multiple_comparison_method": multiple_comparison_method,
+                "analysis_engine": analysis_engine,
                 "analyses": analyses,
                 "execution_schedule": execution_schedule,
                 "created_at": datetime.now().isoformat(),
                 "locked": True,
             }
+            if expansion_sha256 is not None:
+                plan["methodology_expansion"] = {
+                    "confirmed_sha256": expansion_sha256,
+                    "added": auto_expanded_labels,
+                }
             if generic_review is not None:
                 from ._shared.generic_evidence import freeze_review
 
@@ -1955,7 +2027,9 @@ def register_plan_tools(server: Any) -> None:
             expansion_text = ""
             if auto_expanded_labels:
                 expansion_text = (
-                    "- **自動補入 exploratory branches:** " + ", ".join(auto_expanded_labels) + "\n"
+                    "- **經確認補入 exploratory branches:** "
+                    + ", ".join(auto_expanded_labels)
+                    + "\n"
                 )
 
             schedule_text = ""
@@ -1971,6 +2045,7 @@ def register_plan_tools(server: Any) -> None:
                 f"- **顯著水準 (α):** {alpha}\n"
                 f"- **缺失值策略:** {missing_strategy}\n"
                 f"- **多重比較校正:** {multiple_comparison_method}\n"
+                f"- **進階分析引擎:** {analysis_engine}\n"
                 f"- **分析項目數:** {len(analyses)}\n"
                 f"{methodology_text}"
                 f"{expansion_text}"

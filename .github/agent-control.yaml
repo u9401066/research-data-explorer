@@ -174,6 +174,19 @@ phase_controls:
     confirmation_flag: confirm
     locks_plan_when_confirmed: true
     performed_by_same_confirmed_register_analysis_plan_call: true
+    methodology_expansion:
+      requires_separate_user_confirmation: true
+      confirmation_argument: expected_expansion_sha256
+      proposal_artifact: analysis_plan_expansion.json
+      locks_before_confirmation: false
+    analysis_engine:
+      argument: analysis_engine
+      allowed: [local, automl-stat-mcp]
+      default: local
+      unavailable_or_failed: stop_without_fallback
+      override_argument: engine_deviation_reason
+      override_is_logged_to: deviation_log.jsonl
+      plans_without_engine: automl_preferred_with_recorded_local_fallback
     execution_schedule_artifacts:
       - analysis_execution_schedule.json
       - analysis_execution_schedule.md
@@ -303,6 +316,9 @@ override_controls:
     scientific_execution: same_source_bound_privacy_recipe_on_restart_and_every_run
     does_not_establish: [anonymous_data,_identity_truth,clinical_validation]
     explicit_override_flag: allow_pii
+    override_requires: [active_project, pii_release_reason]
+    override_log: phase_01_data_intake/pii_release_log.jsonl
+    override_recorded_before_load: true
     user_visible_warning_required_on_override: true
 
 audit_contract:

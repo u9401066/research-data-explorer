@@ -44,6 +44,32 @@ def _pii_gate_message(
     )
 
 
+def _record_pii_release(
+    project: Any,
+    *,
+    tool: str,
+    source: dict[str, Any],
+    columns: list[str],
+    reason: str | None,
+) -> tuple[dict[str, Any] | None, str | None]:
+    """Record an H-004 release, or explain why the data must not be loaded."""
+    from rde.application.session import get_session
+
+    if not reason or not reason.strip():
+        return None, "使用 allow_pii=true 放行時，必須在 pii_release_reason 說明理由。"
+    if project is None:
+        return None, "放行疑似 PII 必須留下稽核紀錄，請先用 init_project() 建立專案。"
+    try:
+        entry = (
+            get_session()
+            .get_logger(project.id)
+            .log_pii_release(tool=tool, source=source, columns=columns, reason=reason.strip())
+        )
+    except (OSError, ValueError) as error:
+        return None, f"無法保存可信的放行紀錄：{error}"
+    return entry, None
+
+
 def _build_raw_data_coverage(
     *,
     loadable_files: list[Any],
@@ -242,6 +268,7 @@ def register_discovery_tools(server: Any) -> None:
         encoding: str | None = None,
         sheet_name: str | None = None,
         allow_pii: bool = False,
+        pii_release_reason: str | None = None,
     ) -> str:
         """載入資料集到記憶體，執行格式與大小的安全檢查。
 
@@ -253,6 +280,7 @@ def register_discovery_tools(server: Any) -> None:
             encoding: 檔案編碼，如 "utf-8"、"big5"、"shift_jis"（可選，自動偵測）
             sheet_name: Excel 工作表名稱，僅 .xlsx/.xls 檔案適用（可選，預設讀取第一個工作表）
             allow_pii: 是否允許載入含疑似 PII 的資料（預設 false，需明確設為 true 才放行 H-004）
+            pii_release_reason: 放行理由，偵測到疑似 PII 且 allow_pii=true 時必填；請勿填入個資
         """
         from rde.interface.mcp.tools._shared import (
             log_tool_call,
@@ -305,14 +333,27 @@ def register_discovery_tools(server: Any) -> None:
                 )
 
             session = get_session()
-            session.register_dataset(dataset, df)
-
             linked_project = None
             if session.active_project_id:
                 try:
                     linked_project = session.get_project()
                 except KeyError:
                     linked_project = None
+            if pii_vars:
+                release, refusal = _record_pii_release(
+                    linked_project,
+                    tool="load_dataset",
+                    source=_source_identity(path, sheet_name),
+                    columns=pii_vars,
+                    reason=pii_release_reason,
+                )
+                if refusal:
+                    return fmt_error(
+                        "[H-004] 已停止載入。", refusal, code="PII_RELEASE_NOT_RECORDED"
+                    )
+                dataset.tags["pii_release"] = release
+
+            session.register_dataset(dataset, df)
             if linked_project is not None:
                 link_dataset_to_project(linked_project, dataset.id)
 
@@ -354,6 +395,7 @@ def register_discovery_tools(server: Any) -> None:
         prepared_source: dict | None = None,
         pii_policy: str = "block",
         privacy: dict | None = None,
+        pii_release_reason: str | None = None,
     ) -> str:
         """執行完整收件流程（Phase 1 orchestration）。
 
@@ -366,6 +408,7 @@ def register_discovery_tools(server: Any) -> None:
             pii_policy: block（預設）或 pseudonymize；後者自動建立穩定研究代碼，保留原始來源及臨床日期並記錄限制。
             privacy: 已保存的原始來源綁定處理規格；重跑須用同一規格與私密研究金鑰。
             allow_pii: 是否允許載入含疑似 PII 的資料（預設 false，需明確設為 true 才放行 H-004）
+            pii_release_reason: 放行理由，偵測到疑似 PII 且 allow_pii=true 時必填；請勿填入個資
             sheet_name: 明確選取 Excel 工作表；收件紀錄會保存此選擇供 session 恢復使用。
             prepared_source: 已核准資料的 bundle_path、bundle_sha256、release_sha256；驗證完整來源包並原樣載入，不再次猜測欄名、型別或缺值。
         """
@@ -493,6 +536,21 @@ def register_discovery_tools(server: Any) -> None:
                     suggestion="先匿名化原始資料，或在明確知情下以 allow_pii=true 重新呼叫 run_intake()。",
                 )
 
+            pii_release = None
+            if pii_vars:
+                _, _, release_project = ensure_project_context(project_id)
+                pii_release, refusal = _record_pii_release(
+                    release_project,
+                    tool="run_intake",
+                    source=source_identity,
+                    columns=pii_vars,
+                    reason=pii_release_reason,
+                )
+                if refusal:
+                    return fmt_error(
+                        "[H-004] 已停止載入。", refusal, code="PII_RELEASE_NOT_RECORDED"
+                    )
+
             session = get_session()
             session.register_dataset(dataset, df)
 
@@ -511,6 +569,7 @@ def register_discovery_tools(server: Any) -> None:
                 "normalization": normalization,
                 "raw_data_coverage": raw_coverage,
                 "pii_suspects": pii_vars,
+                **({"pii_release": pii_release} if pii_release else {}),
                 **({"privacy": metadata.privacy} if metadata.privacy else {}),
                 "rejections": [
                     {"file": f.file_name, "reason": f.rejection_reason} for f in rejected_files

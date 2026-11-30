@@ -2008,15 +2008,17 @@ def register_analysis_tools(server: Any) -> None:
         confidence_level: float | None = None,
         missing_strategy: str | None = None,
         clinical_options: dict[str, Any] | None = None,
+        engine_deviation_reason: str | None = None,
     ) -> str:
-        """執行進階統計分析，自動委派給 automl-stat-mcp（如可用）。
+        """執行進階統計分析，使用計畫鎖定的引擎。
 
         支援: propensity_score, survival_analysis, roc_auc,
         logistic_regression, multiple_regression。
         前瞻樣本數規劃另用 draft_sample_size_plan → 審閱核准 → run_sample_size_plan，不從當次觀察效應計算事後 power。
         臨床 local methods: risk_estimates, diagnostic_accuracy, mcnemar,
         bland_altman, cohens_kappa, gee, mixed_effects（不需 Docker）。
-        automl 不可用時自動降級為 local-lite statsmodels/scipy fallback（支援時）。
+        計畫鎖定 automl-stat-mcp 但無法執行時會停止，不會自動換引擎。
+        只有未記錄引擎的舊計畫，才會在 automl 不可用時改用本地引擎並留下紀錄。
         H-009 自動記錄 + S-011 偏離自動偵測。
 
         Args:
@@ -2034,6 +2036,7 @@ def register_analysis_tools(server: Any) -> None:
             subject_variable: GEE / mixed_effects 的受試者 ID 欄位（long format）
             confidence_level: 臨床分析信賴水準（預設 0.95）
             clinical_options: threshold、positive_direction 或 family；二元輸入須明確編碼為 0/1
+            engine_deviation_reason: 計畫鎖定 automl-stat-mcp 時，改用本地引擎的理由；會寫入 deviation_log（可選）
         """
         from rde.interface.mcp.tools._shared import (
             log_tool_call,
@@ -2077,7 +2080,22 @@ def register_analysis_tools(server: Any) -> None:
 
         try:
             from rde.infrastructure.adapters import get_analysis_delegator
-            from rde.infrastructure.adapters.analysis_delegator import describe_fallback
+            from rde.infrastructure.adapters.analysis_delegator import (
+                AUTOML_PREFERRED,
+                describe_fallback,
+            )
+            from ._shared.engine_policy import locked_engine
+
+            engine = locked_engine(project)
+            if engine_deviation_reason is not None and (
+                engine != "automl-stat-mcp"
+                or _normalize_analysis_type(analysis_type) not in AUTOML_PREFERRED
+                or not engine_deviation_reason.strip()
+            ):
+                return fmt_error(
+                    "engine_deviation_reason 只適用於計畫鎖定 automl-stat-mcp 的分析，且必須說明理由。",
+                    code="ENGINE_DEVIATION_NOT_APPLICABLE",
+                )
 
             delegator = get_analysis_delegator()
             policy = _inference_policy(project, missing_strategy=missing_strategy)
@@ -2168,7 +2186,27 @@ def register_analysis_tools(server: Any) -> None:
 
             source_binding = bind_source(project, entry) if analysis_type in METHODS else None
 
-            result = delegator.run_analysis(analysis_df, analysis_type, config)
+            if engine_deviation_reason is not None:
+                from rde.application.session import get_session
+
+                # Recorded first, so the changed engine cannot run without it.
+                get_session().get_logger(project.id).log_deviation(
+                    phase=PipelinePhase.EXECUTE_EXPLORATION.value,
+                    planned_action=f"{analysis_type} on {engine}",
+                    actual_action=f"{analysis_type} on the local engine",
+                    reason=engine_deviation_reason.strip(),
+                    impact_assessment=(
+                        "Not assessed. Methods and estimates can differ between engines."
+                    ),
+                )
+                result = delegator.run_analysis(analysis_df, analysis_type, config, engine="local")
+                result["delegation"] = {
+                    "preferred_engine": engine,
+                    "locked": True,
+                    "status": "deviated",
+                }
+            else:
+                result = delegator.run_analysis(analysis_df, analysis_type, config, engine=engine)
 
             source = result["source"]
             analysis_result = result["result"]

@@ -2,6 +2,9 @@
 
 > Version: 0.2.0 | Status: Architecture Phase | Last Updated: 2026-03-01
 
+> **歷史文件：** 本文件描述 2026-03 的 11-Phase 設計，階段編號與目前的 13-Phase 流程不同。
+> 目前的規則以 [.github/agent-control.yaml](.github/agent-control.yaml) 和程式為準，操作方式見 [AGENTS.md](AGENTS.md)。
+
 ## 1. Vision
 
 **Research Data Explorer** 是一個 MCP + Custom Agent + Instructions + Skill 的完整工作流程系統，讓非 IT 專業研究者（臨床醫師、公衛學者等）能用自然語言完成資料探索與分析，產出**完整、透明、可再現**的結構化 EDA 報告。
@@ -218,6 +221,7 @@ Phase 6 append-only logs 實體位置：
 **H-004 現行行為**:
 - `load_dataset()` / `run_intake()` 偵測疑似 PII 時預設拒絕載入
 - 只有 `allow_pii=true` 可覆蓋，且 agent 必須在回覆中明確警告使用者
+- 放行時必須有專案，並在 `pii_release_reason` 說明理由（不可填入個資）；系統會先寫入 `phase_01_data_intake/pii_release_log.jsonl`，再載入資料
 
 **Decision Log 記錄**: 每個被拒絕的檔案 → 記錄原因
 
@@ -679,13 +683,13 @@ handoff_package/
 | H-001 | File Size Guard | run_intake | 檔案超過 500MB 拒絕載入 |
 | H-002 | Format Whitelist | run_intake | 僅允許 CSV/Excel/Parquet/SAS/SPSS/Stata/TSV |
 | H-003 | Min Sample Size | check_readiness, compare_groups | n < 10 拒絕統計分析 |
-| H-004 | PII Detection | run_intake, build_schema | 偵測到 PII 欄位時警告 |
+| H-004 | PII Detection | load_dataset, run_intake | 預設拒絕載入；放行須有專案和理由，並先留下紀錄 |
 | H-005 | Report Integrity | assemble_report | 報告必須包含所有必要章節 |
 | H-006 | Output Sanitization | assemble_report | 清除暫存路徑與敏感資訊 |
 | H-007 | Plan Lock | execute_* | Phase 6+ 操作必須有已鎖定的 plan |
 | H-008 | Artifact Gate | phase transition | 前一 phase 的 artifacts 必須存在 |
 | H-009 | Decision Logging | execute_* | Phase 6 每個分析操作必須寫入 log |
-| H-010 | Append-Only Logs | log_deviation, decision_log | Log 檔案只能 append，不能修改或刪除 |
+| H-010 | Append-Only Logs | decision、deviation、PII release logs | 只能 append；新紀錄以 hash chain 檢查 |
 
 ### 6.2 Agent-Driven Hooks (Soft Constraints)
 
@@ -700,7 +704,7 @@ handoff_package/
 | S-007 | Collinearity Warning | check_readiness, correlation_matrix | Pairwise correlation 超過閾值 → 建議再做 VIF 檢查 |
 | S-008 | Sample Balance | check_readiness, compare_groups | 組間樣本量差距大 → 建議修正 |
 | S-009 | Effect Size Reminder | compare_groups | 統計顯著不等於臨床意義 |
-| S-010 | Power Analysis Hint | compare_groups | 非顯著結果 → 建議檢定力分析 |
+| S-010 | 不確定性解讀 | compare_groups | 檢視估計、區間與臨床重要差異；不可用事後 power 解釋未顯著 |
 | S-011 | Plan Deviation Alert | execute_* | 操作偏離計畫 → 提醒記錄理由 |
 | S-012 | Sensitivity Reminder | collect_results | 主要結果 → 建議做敏感度分析 |
 

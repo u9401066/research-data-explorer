@@ -14,6 +14,9 @@ Use RDE as a 13-phase auditable EDA harness for clinically meaningful, reproduci
 - Use the RDE MCP tools for dataset intake, schema, planning, execution, reporting, audit, and handoff.
 - Treat Phase 3 concept alignment, Phase 4 creative ideation, and the combined Phase 5+6 review/plan lock as explicit confirmation gates.
 - After Phase 6, any execution change outside the locked plan requires `log_deviation()`.
+- The locked plan's `analysis_engine` (`local` by default) decides which engine runs. A locked automl-stat-mcp plan stops when that engine fails; using the local engine instead requires `engine_deviation_reason`.
+- If `register_analysis_plan` proposes added analyses, the plan is not locked. Show them to the user, then repeat the same call with `expected_expansion_sha256` only after they agree.
+- Releasing suspected PII requires a project, `allow_pii=true` and a `pii_release_reason` without personal data. It is recorded in `pii_release_log.jsonl` before loading.
 - Decision and deviation logs live under `artifacts/phase_08_execute_exploration/`.
 - Reports should cite artifact paths and explain statistical findings in plain language with technical values in parentheses.
 

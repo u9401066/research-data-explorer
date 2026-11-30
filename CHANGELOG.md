@@ -6,6 +6,10 @@ The Python package and VS Code extension share the release version.
 
 ## [0.7.0] - experimental candidate
 
+- Locked plans now record `analysis_engine` (`local` by default). A plan locked to automl-stat-mcp stops if that engine is unavailable or fails. Using the local engine instead requires `engine_deviation_reason` and is written to the deviation log. Plans locked without an engine keep the recorded fallback.
+- When the methodology review adds analyses, `register_analysis_plan` returns them with a SHA-256 and does not lock the plan. Locking requires the same arguments and `expected_expansion_sha256`. Previously the added analyses were locked without being shown for confirmation.
+- Loading suspected PII with `allow_pii=true` now requires a project and `pii_release_reason`. The release is added to a separate hash-chained log before the data is loaded, and loading stops if that log is damaged. `verify_audit_trail` reports releases that were not recorded.
+- Correct the phase numbers in the agent guide and mark `SPEC.md` as a historical 11-phase design.
 - New decision and deviation log entries are hash-chained, with the latest digest kept in a separate head file. Edits, deletion, reordering and truncation stay detectable after a restart (H-010). Entries written earlier are reported as `legacy_unverified`. The chain has no secret key, so it cannot stop someone who can rewrite both files.
 - When automl-stat-mcp fails and the local engine is used instead, the failure type and HTTP status are kept in the tool output, artifacts and decision log. Response bodies and messages that could quote data are left out.
 - `paragraph-v3` adds typed action purposes and fields, five compact native summaries, structured author-selected evidence and a separate editorial veto. Each repair targets an identified sentence, and exhausted paragraphs can be revisited after the first pass. [Revision and review contract](docs/analysis-catalog.md#typed-authoring-and-independent-editorial-feedback)

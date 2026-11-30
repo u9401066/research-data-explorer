@@ -40,6 +40,9 @@ AUTOML_PREFERRED = frozenset(
     }
 )
 
+# Engines a locked plan can name for the analysis types above
+ANALYSIS_ENGINES = ("local", "automl-stat-mcp")
+
 # Analysis types handled locally
 LOCAL_ONLY = frozenset(
     {
@@ -93,6 +96,11 @@ def _failure_evidence(error: Exception) -> dict[str, Any]:
 
 def describe_fallback(delegation: dict[str, Any] | None) -> str | None:
     """Explain a failed delegation to the reader, or return None."""
+    if delegation and delegation.get("status") == "deviated":
+        return (
+            f"⚠️ **引擎偏離:** 計畫鎖定 {delegation['preferred_engine']}；"
+            "已記錄偏離，以下結果由本地引擎產生。"
+        )
     if not delegation or delegation.get("status") != "failed":
         return None
     status = delegation.get("http_status")
@@ -132,11 +140,19 @@ class AnalysisDelegator:
         df: pd.DataFrame,
         analysis_type: str,
         config: dict[str, Any],
+        *,
+        engine: str | None = None,
     ) -> dict[str, Any]:
-        """Run analysis, delegating to automl if appropriate and available.
+        """Run analysis on the planned engine.
+
+        ``engine`` comes from the locked plan and is never replaced silently.
+        None is for plans locked before engines were recorded: automl is
+        preferred, with a recorded local fallback.
 
         Returns dict with at least: {"source": "automl"|"local", "result": ...}
         """
+        if engine is not None and engine not in ANALYSIS_ENGINES:
+            raise ValueError(f"Unknown analysis engine in the plan: {engine}")
         normalized = analysis_type.lower().replace("-", "_").replace(" ", "_")
         if normalized in {"power_analysis", "power_analysis_advanced"}:
             return {
@@ -165,7 +181,19 @@ class AnalysisDelegator:
         if normalized not in AUTOML_PREFERRED:
             return self._run_local(df, normalized, config)
 
+        if engine == "local":
+            return {
+                **self._run_local(df, normalized, config),
+                "delegation": {
+                    "preferred_engine": "local",
+                    "locked": True,
+                    "status": "completed",
+                },
+            }
+
         delegation: dict[str, Any] = {"preferred_engine": "automl-stat-mcp"}
+        if engine:
+            delegation["locked"] = True
         if not self._check_automl():
             delegation["status"] = "unavailable"
         else:
@@ -181,6 +209,23 @@ class AnalysisDelegator:
                     analysis_type,
                     e,
                 )
+
+        if engine:
+            return {
+                "source": "engine-gate",
+                "result": {
+                    "error": (
+                        f"The plan locks {normalized} to {engine}, which is "
+                        f"{delegation['status']}. No other engine was used."
+                    ),
+                    "analysis_type": normalized,
+                    "suggestion": (
+                        "Restore the engine and retry. To use the local engine instead, "
+                        "call run_advanced_analysis with engine_deviation_reason."
+                    ),
+                },
+                "delegation": delegation,
+            }
 
         # Fallback to local
         return {**self._run_local(df, normalized, config), "delegation": delegation}

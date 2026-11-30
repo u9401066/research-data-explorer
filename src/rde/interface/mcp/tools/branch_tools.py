@@ -2437,6 +2437,7 @@ def _execute_autoresearch_analysis_contract(
 
     from rde.infrastructure.adapters import get_analysis_delegator
     from rde.infrastructure.adapters.analysis_delegator import describe_fallback
+    from rde.interface.mcp.tools._shared.engine_policy import locked_engine
     from rde.interface.mcp.tools._shared import ensure_dataset
     from rde.interface.mcp.tools.analysis_tools import (
         _format_advanced_analysis_output,
@@ -2561,7 +2562,9 @@ def _execute_autoresearch_analysis_contract(
             config["variables"],
         )
         delegator = get_analysis_delegator()
-        result = delegator.run_analysis(analysis_df, analysis_type, config)
+        result = delegator.run_analysis(
+            analysis_df, analysis_type, config, engine=locked_engine(project)
+        )
         source = str(result.get("source") or "unknown")
         analysis_result = result.get("result") or {}
         delegation = result.get("delegation")

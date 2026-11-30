@@ -1014,6 +1014,18 @@ def register_audit_tools(server: Any) -> None:
                         lines.append(f"  - 缺少: {m}")
                     all_ok = False
 
+            # H-004: PII Release
+            lines.append("\n## [H-004] PII Release")
+            intake = store.load(PipelinePhase.DATA_INTAKE, "intake_report.json") or {}
+            releases = logger.read_pii_releases()
+            if intake.get("pii_suspects") and not releases:
+                lines.append("❌ 已載入疑似 PII，但沒有放行紀錄")
+                all_ok = False
+            elif releases:
+                lines.append(f"⚠️ {len(releases)} 筆疑似 PII 放行紀錄（`pii_release_log.jsonl`）")
+            else:
+                lines.append("✅ 沒有放行疑似 PII")
+
             # H-009: Decision Logging
             lines.append("\n## [H-009] Decision Logging")
             decisions = logger.read_decisions()

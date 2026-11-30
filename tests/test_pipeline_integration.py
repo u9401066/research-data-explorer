@@ -496,35 +496,42 @@ def test_mcp_phase_6_marks_execute_phase_complete_for_collect_results(
                 "confirm": True,
             },
         )
+        plan_arguments = {
+            "project_id": project.id,
+            "analyses": [
+                {
+                    "type": "generate_table_one",
+                    "variables": ["species", "sepal_length", "petal_length"],
+                    "rationale": "paper-ready baseline table",
+                },
+                {
+                    "type": "compare_groups",
+                    "variables": ["species", "petal_length"],
+                    "rationale": "integration regression",
+                },
+                {
+                    "type": "descriptive",
+                    "variables": ["petal_length"],
+                    "rationale": "coverage regression",
+                },
+                {
+                    "type": "visualization",
+                    "variables": ["species", "petal_length"],
+                    "rationale": "coverage regression",
+                },
+            ],
+            "confirm": True,
+        }
+        # The review wants more analyses, so nothing is locked until they are confirmed.
+        unconfirmed = await server.call_tool("register_analysis_plan", plan_arguments)
+        expansion = re.search(r"expansion_sha256: ([0-9a-f]{64})", _textify(unconfirmed))
+        assert expansion is not None
+        assert not session.get_pipeline(project.id).plan_locked
         await server.call_tool(
             "register_analysis_plan",
-            {
-                "project_id": project.id,
-                "analyses": [
-                    {
-                        "type": "generate_table_one",
-                        "variables": ["species", "sepal_length", "petal_length"],
-                        "rationale": "paper-ready baseline table",
-                    },
-                    {
-                        "type": "compare_groups",
-                        "variables": ["species", "petal_length"],
-                        "rationale": "integration regression",
-                    },
-                    {
-                        "type": "descriptive",
-                        "variables": ["petal_length"],
-                        "rationale": "coverage regression",
-                    },
-                    {
-                        "type": "visualization",
-                        "variables": ["species", "petal_length"],
-                        "rationale": "coverage regression",
-                    },
-                ],
-                "confirm": True,
-            },
+            {**plan_arguments, "expected_expansion_sha256": expansion.group(1)},
         )
+        assert session.get_pipeline(project.id).plan_locked
         await server.call_tool("check_readiness", {"project_id": project.id})
         pipeline = session.get_pipeline(project.id)
         await server.call_tool(
