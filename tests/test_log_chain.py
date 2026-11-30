@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 from concurrent.futures import ProcessPoolExecutor
 from multiprocessing import get_context
 from pathlib import Path
@@ -144,3 +145,61 @@ def test_deviation_log_is_chained(tmp_path: Path) -> None:
     log = next(tmp_path.rglob("deviation_log.jsonl"))
     log.write_bytes(log.read_bytes().replace(b"reason", b"edited", 1))
     assert _status(tmp_path) == "failed"
+
+
+def test_checking_never_sees_half_of_a_normal_append(tmp_path: Path, monkeypatch) -> None:
+    log = tmp_path / "log.jsonl"
+    log_chain.append(log, {"n": 1})
+    read_lines = log_chain._lines
+    writers: list[threading.Thread] = []
+
+    def read_then_write(path: Path) -> list[bytes]:
+        lines = read_lines(path)
+        if not writers:
+            writers.append(threading.Thread(target=log_chain.append, args=(log, {"n": 2})))
+            writers[0].start()
+            writers[0].join(timeout=0.5)
+            assert writers[0].is_alive(), "the writer must wait for the check"
+        return lines
+
+    monkeypatch.setattr(log_chain, "_lines", read_then_write)
+    assert log_chain.inspect(log).status == "verified"
+    writers[0].join(timeout=10)
+    state = log_chain.inspect(log)
+    assert (state.status, state.count) == ("verified", 2)
+
+
+def test_a_torn_first_entry_is_not_mistaken_for_a_legacy_line(tmp_path: Path) -> None:
+    log = tmp_path / "log.jsonl"
+    log_chain._write_head(log, 0, log_chain._GENESIS)
+    log.write_bytes(b'{"n": 1, "integ')
+    assert log_chain.inspect(log).status == "failed"
+    log_chain.append(log, {"n": 2})
+    assert log_chain.inspect(log).status == "failed"
+
+
+def test_checking_a_missing_log_creates_nothing(tmp_path: Path) -> None:
+    assert log_chain.inspect(tmp_path / "log.jsonl").status == "empty"
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_a_copied_log_always_has_its_matching_head(tmp_path: Path, monkeypatch) -> None:
+    log, copied = tmp_path / "log.jsonl", tmp_path / "handoff"
+    copied.mkdir()
+    assert log_chain.copy_snapshot(log, copied) == []
+    log_chain.append(log, {"n": 1})
+    copy = log_chain.shutil.copy2
+    writers: list[threading.Thread] = []
+
+    def copy_then_write(source: Path, target: Path) -> None:
+        copy(source, target)
+        if not writers:
+            writers.append(threading.Thread(target=log_chain.append, args=(log, {"n": 2})))
+            writers[0].start()
+            writers[0].join(timeout=0.5)
+
+    monkeypatch.setattr(log_chain.shutil, "copy2", copy_then_write)
+    assert log_chain.copy_snapshot(log, copied) == ["log.jsonl", "log.head.json"]
+    writers[0].join(timeout=10)
+    assert log_chain.inspect(copied / "log.jsonl").status == "verified"
+    assert log_chain.inspect(log).count == 2

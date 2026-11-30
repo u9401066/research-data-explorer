@@ -2082,6 +2082,7 @@ def register_analysis_tools(server: Any) -> None:
             from rde.infrastructure.adapters import get_analysis_delegator
             from rde.infrastructure.adapters.analysis_delegator import (
                 AUTOML_PREFERRED,
+                describe_failure,
                 describe_fallback,
             )
             from ._shared.engine_policy import locked_engine
@@ -2249,9 +2250,11 @@ def register_analysis_tools(server: Any) -> None:
                     result_summary=str(analysis_result["error"]),
                     artifacts=[artifact_path.name],
                 )
+                failure = describe_failure(delegation)
                 return fmt_error(
                     str(analysis_result["error"]),
-                    detail=f"Failure artifact: {artifact_path.name}",
+                    detail=f"Failure artifact: {artifact_path.name}"
+                    + (f"\n{failure}" if failure else ""),
                     suggestion=str(analysis_result.get("suggestion", "")),
                 )
             from rde.infrastructure.clinical.advanced_report import supported as readable_advanced
