@@ -17,6 +17,7 @@ from rde.interface.mcp.resident_numbers import (
     quoted_level_spans,
 )
 from rde.interface.mcp.resident_dictionary import dictionary_claims
+from rde.interface.mcp.resident_partitions import declarations, verify_partitions
 from rde.interface.mcp.resident_relations import study_relations
 from rde.interface.mcp.results import artifact_reference
 from rde.interface.mcp.research_plans import read_sealed, write_once
@@ -807,6 +808,7 @@ def check_paragraph(
     sentence_recovery=False,
     citation_condition_feedback=False,
     statistic_labels=False,
+    group_partitions=False,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -917,12 +919,40 @@ def check_paragraph(
     diagnostics.extend(dictionary_issues)
     group_spans = quoted_level_spans(raw, scope["group"], approved_group_levels or [])
     identifiers = declared_identifier_spans(raw, identifier_scope) if identifier_scope else []
+    partition_checks = []
+    partition_spans = []
+    if group_partitions and (claims := declarations(raw, scope["group"])):
+        group_card = next((
+            card for card in cards.values()
+            if card["label"].startswith("group_estimates/") and card["label"].endswith("/group")
+        ), None)
+        if group_card is None:
+            problem("GROUP_PARTITION_SOURCE_UNAVAILABLE", group_column=scope["group"])
+        else:
+            proof = {
+                "artifact_id": group_card["artifact_id"], "sha256": group_card["sha256"],
+                "pointer": "/payload/observation/groups",
+            }
+            observation = artifact_json(project.id, proof["artifact_id"], proof["sha256"])
+            groups = pointer(observation, proof["pointer"])
+            partition_checks = verify_partitions(raw, claims, groups, proof)
+        for check in partition_checks:
+            if check["status"] == "verified":
+                partition_spans.extend([*check["labels"], check["count"]])
+            else:
+                problem(
+                    "GROUP_PARTITION_MISMATCH", start=check["start"], end=check["end"],
+                    quote=check["quote"], group_column=scope["group"],
+                    observed_group_levels=[row["group"] for row in groups],
+                    repair="請核對分組欄位的實際組碼、重複值與組數，再修訂此句。",
+                )
     numbers, linked = numeric_links(
         raw,
         scope,
         cards,
         scope_numbers(
-            raw, scope, cards, dictionary_spans=(*dictionary_checks, *group_spans, *identifiers)
+            raw, scope, cards,
+            dictionary_spans=(*dictionary_checks, *group_spans, *identifiers, *partition_spans),
         ),
         selected_ids=presentation["evidence_ids"] if modern and presentation is not None else None,
         explain=citation_condition_feedback,
@@ -1102,6 +1132,7 @@ def check_paragraph(
                 else {}
             ),
             "numeric_links": linked,
+            **({"group_partition_checks": partition_checks} if group_partitions else {}),
             **({"declared_identifiers": identifiers} if identifier_scope is not None else {}),
             **({"quoted_group_labels": group_spans} if approved_group_levels is not None else {}),
             **(
@@ -1194,7 +1225,7 @@ def assemble(scope, cards, folder):
                     attachments_sha256=record["attachments_sha256"],
                     semantic_review=record.get("semantic_review"),
                 )
-                for key in ("native_number_checks", "dictionary_checks"):
+                for key in ("native_number_checks", "dictionary_checks", "group_partition_checks"):
                     if key in record["result"]:
                         records[-1][key] = record["result"][key]
         authorship.append({"title": chapter["title"], "paragraphs": records})
@@ -1275,6 +1306,8 @@ def paragraph_v3(
             result["source_identifier_version"] = 1
         if opened.get("quoted_group_level_version") == 1:
             result["quoted_group_level_version"] = 1
+        if opened.get("group_partition_version") == 1:
+            result["group_partition_version"] = 1
         if opened.get("statistic_label_version") == 1:
             result["statistic_label_version"] = 1
         if opened.get("citation_condition_version") == 1:
@@ -1512,6 +1545,7 @@ def paragraph_v3(
         sentence_recovery=draft.get("sentence_recovery_version") == 1,
         citation_condition_feedback=draft.get("citation_condition_version") == 1,
         statistic_labels=draft.get("statistic_label_version") == 1,
+        group_partitions=draft.get("group_partition_version") == 1,
         identifier_scope=draft["source_scope"]
         if draft.get("source_identifier_version") == 1
         else None,
@@ -1572,6 +1606,7 @@ def run_paragraphs(
                     "revision_length_version": 1,
                     "citation_condition_version": 1,
                     "statistic_label_version": 1,
+                    "group_partition_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,

@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.6] - experimental candidate
+
+- Verify a counted partition against the original group-estimates array. Each author action records the code and count spans, source pointer and hashes. Conflicting labels and counts trigger a targeted revision. Studies already opened keep their registered review protocol.
+
 ## [0.7.5] - experimental candidate
 
 - Each targeted revision derives its permitted sentence count from the exact author bytes outside the selected slot. When no written sentence remains outside that slot, the author can supply two complete sentences within the existing 230-character paragraph budget. Removing a redundant third sentence remains possible.

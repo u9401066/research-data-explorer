@@ -663,7 +663,7 @@
     },
     {
       "path": "src/rde/interface/mcp/analysis_catalog.py",
-      "sha256": "c66c429d9682fb4b44e3689ad490097e5ae0e0b6a81d9060a2f05a008254e48e"
+      "sha256": "a2422f4e424e5d18c36ac148b824a1b1480b3b1849597bf959ed7d1dd4995e9e"
     },
     {
       "path": "src/rde/interface/mcp/canvas.py",
@@ -711,7 +711,15 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "4e8d1fdc39f86c8e73494e85d0c29fd19044ffcb06407c16c1f7f886cb23bf5c"
+      "sha256": "d60725e180b48d3009a07320536a86b08571ca72c3621fa0ec6d47c8df13605a"
+    },
+    {
+      "path": "src/rde/interface/mcp/resident_partition_grammar.json",
+      "sha256": "395ae24fd62aa8e217f5972053095cd6c247e8c65f710de4303538641ddf2db2"
+    },
+    {
+      "path": "src/rde/interface/mcp/resident_partitions.py",
+      "sha256": "55af3050d24ec22e26d53a5228c17323f913ea1787b0b34f728ecd770caaaa9b"
     },
     {
       "path": "src/rde/interface/mcp/resident_protocol_v3.py",
@@ -10864,5 +10872,5 @@
       ]
     }
   ],
-  "catalog_sha256": "1d189d5bd9b42bac16de99c6357f2db095d6a95e94507c9fce2bf5a22d690935"
+  "catalog_sha256": "9550ac2755318a120ca4b138e78f32678f433ce37d06c1784224bf12b86e0a16"
 }

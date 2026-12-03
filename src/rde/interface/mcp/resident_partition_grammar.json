@@ -1,0 +1,26 @@
+{
+  "version": 1,
+  "number": "[+-]?[0-9]+(?:\\.[0-9]+)?",
+  "separator": "\\s*(?:[,，、]\\s*(?:and\\s+)?|與|和|及|\\band\\b)\\s*",
+  "count": "(?:[0-9０-９]+|[一二兩三四五六七八九十]+|two|three|four|five|six|seven|eight|nine|ten)",
+  "patterns": [
+    "(?:依據?|按照|按|根據|以)\\s*{field}\\s*(?:欄位|欄|變數)?\\s*(?:分為|分成|劃分為|區分為)\\s*(?<items>{items})\\s*(?:共|等)?\\s*(?<count>{count})\\s*(?:個)?(?:組別|類別|組|類|群)",
+    "{field}\\s+(?:column|field|variable)\\s+(?:defines|has|contains)\\s+(?<count>{count})\\s+(?:groups|categories|levels)\\s*[:：]\\s*(?<items>{items})(?!\\s*(?:[,，、]|and\\b)\\s*[+\\-0-9])"
+  ],
+  "after": "^\\s*(?:[。；;，,！？!?\\n)]|$|\\.(?![0-9]))",
+  "hypothetical": "(?:[未不非]$|未(?:曾|能|按|依|以|將)|不(?:能|可|按|依|以|是)|無法|並非|假設|若|如果|\\b(?:not|if|hypothetically|suppose)\\b)",
+  "metric": "(?:平均|中位|四分位|標準差|百分比|比率|缺測率|樣本數|筆數|列數|數量|閾值|界值|臨界值|範圍|[％%]|\\b(?:means?|medians?|percentages?|rates?|counts?|thresholds?|ranges?)\\b)",
+  "english_counts": [
+    "zero",
+    "one",
+    "two",
+    "three",
+    "four",
+    "five",
+    "six",
+    "seven",
+    "eight",
+    "nine",
+    "ten"
+  ]
+}

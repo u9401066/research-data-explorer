@@ -83,12 +83,15 @@ def declaration_hash(value):
     ).hexdigest()
 
 
+PARTITION_RULES = "src/rde/interface/mcp/resident_partition_grammar.json"
+
+
 def source_path(reference):
     """Resolve both editable src/ and installed wheel package layouts."""
     if (
         not isinstance(reference, str)
         or not reference.startswith("src/rde/")
-        or not reference.endswith(".py")
+        or (not reference.endswith(".py") and reference != PARTITION_RULES)
         or ".." in Path(reference).parts
     ):
         raise ValueError("Invalid analysis catalog source reference")
@@ -123,10 +126,10 @@ def source_hash(reference):
 
 
 def source_inventory():
-    return sorted(
-        "src/" + path.relative_to(SOURCE_ROOT).as_posix()
-        for path in (SOURCE_ROOT / "rde").rglob("*.py")
-    )
+    sources = ["src/" + path.relative_to(SOURCE_ROOT).as_posix() for path in (SOURCE_ROOT / "rde").rglob("*.py")]
+    if source_path(PARTITION_RULES).is_file():
+        sources.append(PARTITION_RULES)
+    return sorted(sources)
 
 
 def verify_source_declaration(catalog):
