@@ -10,7 +10,12 @@ from rde.infrastructure.adapters.dataframe_lineage import dataset_version
 from rde.interface.mcp.action_review import artifact_json, digest, pointer, review
 from rde.interface.mcp import resident_protocol_v3 as v3
 from rde.interface.mcp.resident_claim_context import relation_diagnostics
-from rde.interface.mcp.resident_numbers import FOLD, declared_identifier_spans, quantities, quoted_level_spans
+from rde.interface.mcp.resident_numbers import (
+    FOLD,
+    declared_identifier_spans,
+    quantities,
+    quoted_level_spans,
+)
 from rde.interface.mcp.resident_dictionary import dictionary_claims
 from rde.interface.mcp.resident_relations import study_relations
 from rde.interface.mcp.results import artifact_reference
@@ -627,7 +632,7 @@ def assignments(scope, turn, cards, prior, previous):
 
 
 def clean_text(text):
-    return re.sub(r"\{\{[^{}]*\}\}|https?://\S+|[^\w\u3400-\u9fff]", "", text).casefold()
+    return v3.clean_text(text)
 
 
 def repetition_diagnostic(raw, prior):
@@ -783,6 +788,7 @@ def check_paragraph(
     extra_diagnostics=(),
     approved_group_levels=None,
     identifier_scope=None,
+    revision_length_feedback=False,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -800,8 +806,17 @@ def check_paragraph(
         attachments = []
     prose = clean_text(raw)
     han = re.findall(r"[\u3400-\u9fff]", prose)
-    if len(han) < 90 or len(set(han)) < 35:
-        problem("INSUFFICIENT_OR_PADDED_PROSE", measured_characters=len(han), minimum=90)
+    if len(han) < v3.MIN_HAN or len(set(han)) < v3.MIN_DISTINCT_HAN:
+        problem(
+            "INSUFFICIENT_OR_PADDED_PROSE",
+            measured_characters=len(han),
+            minimum=v3.MIN_HAN,
+            **(
+                {"distinct_characters": len(set(han)), "minimum_distinct": v3.MIN_DISTINCT_HAN}
+                if revision_length_feedback
+                else {}
+            ),
+        )
     if (
         len(set(han).intersection("之於的是以為其可應與在而由將從或按但和需有未比並對")) < 3
         or len(re.findall(r"[。，；！？、]", raw)) < 2
@@ -883,7 +898,9 @@ def check_paragraph(
         raw,
         scope,
         cards,
-        scope_numbers(raw, scope, cards, dictionary_spans=(*dictionary_checks, *group_spans, *identifiers)),
+        scope_numbers(
+            raw, scope, cards, dictionary_spans=(*dictionary_checks, *group_spans, *identifiers)
+        ),
         selected_ids=presentation["evidence_ids"] if modern and presentation is not None else None,
     )
     diagnostics.extend(numbers)
@@ -1232,7 +1249,17 @@ def paragraph_v3(
             result["source_identifier_version"] = 1
         if opened.get("quoted_group_level_version") == 1:
             result["quoted_group_level_version"] = 1
-        target = None if fresh else v3.target_sentence(previous, evidence=evidence)
+        if opened.get("revision_length_version") == 1:
+            result["revision_length_version"] = 1
+        target = (
+            None
+            if fresh
+            else v3.target_sentence(
+                previous,
+                evidence=evidence,
+                length_attempt=attempt if result.get("revision_length_version") == 1 else None,
+            )
+        )
         require_boundary = False
         if target and opened.get("edit_boundary_version") == 1:
             result["edit_boundary_version"] = 1
@@ -1304,6 +1331,15 @@ def paragraph_v3(
             prompt += "\n這是獨立重訪，從資料重新回答此項任務；先前仍欠核對：" + "、".join(
                 previous["result"]["issues"]
             )
+            if result.get("revision_length_version") == 1 and v3.LENGTH_ISSUES.intersection(
+                previous["result"]["issues"]
+            ):
+                result["previous_prose_measurements"] = v3.prose_measurements(
+                    previous["author_source"]
+                )
+                prompt += "\n前稿的正文長度、漢字數與相異漢字數：" + json.dumps(
+                    result["previous_prose_measurements"], ensure_ascii=False
+                )
         if target:
             result.update(
                 base_attempt=attempt - 1,
@@ -1369,7 +1405,9 @@ def paragraph_v3(
         and author == previous["author_source"]
         and presentation == previous["presentation"]
     ):
-        old_target = v3.target_sentence(previous)
+        old_target = (
+            draft.get("repair_target") if draft.get("revision_length_version") == 1 else None
+        ) or v3.target_sentence(previous)
         extra.append(
             {
                 "issue": "UNCHANGED_FAILED_CANDIDATE",
@@ -1399,7 +1437,10 @@ def paragraph_v3(
         [r for r in prior if r["turn"] != turn],
         presentation=presentation,
         extra_diagnostics=extra,
-        identifier_scope=draft["source_scope"] if draft.get("source_identifier_version") == 1 else None,
+        revision_length_feedback=draft.get("revision_length_version") == 1,
+        identifier_scope=draft["source_scope"]
+        if draft.get("source_identifier_version") == 1
+        else None,
         approved_group_levels=(
             draft["source_scope"]["observed_group_levels"]
             if draft.get("quoted_group_level_version") == 1
@@ -1453,6 +1494,7 @@ def run_paragraphs(
                 {
                     "first_pass_attempts": 3,
                     "edit_boundary_version": 1,
+                    "revision_length_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,

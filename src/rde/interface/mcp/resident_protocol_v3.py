@@ -1,6 +1,7 @@
 """Typed descriptive intents, scoped editorial evidence and bounded resident revision tasks."""
 
 from hashlib import sha256
+from collections import Counter
 from urllib.parse import urlsplit
 import json
 import re
@@ -20,6 +21,9 @@ MAX_PARAGRAPH_ATTEMPTS = 12
 MIN_PROSE_LENGTH = 120
 MAX_PROSE_LENGTH = 230
 MAX_REPLACEMENT_LENGTH = 120
+MIN_HAN = 90
+MIN_DISTINCT_HAN = 35
+LENGTH_ISSUES = {"INSUFFICIENT_OR_PADDED_PROSE", "PARAGRAPH_LENGTH_SCOPE"}
 EDITORIAL_SCOPE = {
     "population": "approved_population",
     "dictionary": "approved_dictionary",
@@ -356,7 +360,7 @@ def named_group_order(clause, refs, previous):
         str(v[k]) for v in previous.values() for k in ("group", "reference_group") if v.get(k)
     }
     names = "|".join(re.escape(level) for level in sorted(levels, key=len, reverse=True))
-    group = rf"(?:(?:{names+'|' if names else ''}[A-Za-z0-9_-]+)\s*組|比較組|參照組)"
+    group = rf"(?:(?:{names + '|' if names else ''}[A-Za-z0-9_-]+)\s*組|比較組|參照組)"
     metric = r"平均(?:數|值)?|均值|中位(?:數|值)?"
     match = re.search(
         rf"(?P<left>{group})(?:的|之)?(?P<metric>{metric})(?:更|明顯)?(?P<order>高於|低於|大於|小於|等於)(?P<right>{group})",
@@ -603,9 +607,128 @@ def numeric_repair_evidence(diagnostic, author, sentence, evidence):
     }
 
 
-def target_sentence(previous, *, evidence=None):
+def clean_text(text):
+    return re.sub(r"\{\{[^{}]*\}\}|https?://\S+|[^\w\u3400-\u9fff]", "", text).casefold()
+
+
+def prose_measurements(text):
+    han = re.findall(r"[\u3400-\u9fff]", clean_text(text))
+    return {
+        "codepoints": len(text),
+        "minimum": MIN_PROSE_LENGTH,
+        "maximum": MAX_PROSE_LENGTH,
+        "han": len(han),
+        "minimum_han": MIN_HAN,
+        "distinct_han": len(set(han)),
+        "minimum_distinct_han": MIN_DISTINCT_HAN,
+    }
+
+
+def length_target(previous, sentences, default, fixed, attempt):
+    """Budget the existing single-sentence operation. Whole prose is allowed on attempts 1 and 4."""
+    measured = prose_measurements(previous["author_source"])
+    written = [j for j, s in enumerate(sentences) if re.search(r"\w", s)]
+    # Try the original slot first. A scientific finding with a locator keeps its slot.
+    indices = [default] if fixed else list(dict.fromkeys([default, *written]))
+    # Preserve codepoint offsets while excluding the same source tokens as clean_text.
+    raw = previous["author_source"]
+    visible = re.sub(r"\{\{[^{}]*\}\}|https?://\S+", lambda m: " " * len(m[0]), raw)
+    counts = Counter(re.findall(r"[\u3400-\u9fff]", visible))
+    slots = []
+    offset = 0
+    for sentence in sentences:
+        slots.append(
+            Counter(re.findall(r"[\u3400-\u9fff]", visible[offset : offset + len(sentence)]))
+        )
+        offset += len(sentence)
+
+    def capacity(i):
+        kept = measured["codepoints"] - len(sentences[i])
+        low = max(0, MIN_PROSE_LENGTH - kept)
+        high = min(MAX_REPLACEMENT_LENGTH, MAX_PROSE_LENGTH - kept)
+        # Removing one of the last two written sentences would violate the sentence gate.
+        punctuation = int(i < len(sentences) - 1)
+        if i in written and len(written) <= 2:
+            low = max(low, 1 + punctuation)
+        removed = slots[i]
+        fixed_han = measured["han"] - removed.total()
+        fixed_distinct = measured["distinct_han"] - sum(n == counts[k] for k, n in removed.items())
+        need_han = max(0, MIN_HAN - fixed_han)
+        need_distinct = max(0, MIN_DISTINCT_HAN - fixed_distinct)
+        needed = max(need_han, need_distinct)
+        combined_low = max(low, needed + punctuation if needed else 0)
+        return kept, low, high, combined_low, need_han, need_distinct
+
+    sizes = {j: capacity(j) for j in indices}
+    i = next((j for j, c in sizes.items() if c[3] <= c[2]), None)
+    if i is None:
+        # Choose the closest attainable local step without moving a scoped scientific finding.
+        i = min(indices, key=lambda j: sizes[j][3] - sizes[j][2])
+    kept, low, high, combined_low, need_han, need_distinct = sizes[i]
+    feasible = low <= high
+    budget = {
+        **measured,
+        "retained_codepoints": kept,
+        "old_sentence_codepoints": len(sentences[i]),
+        "replacement_cap": MAX_REPLACEMENT_LENGTH,
+        "one_edit_length_feasible": feasible,
+        "han_and_length_capacity": combined_low <= high,
+        "needed_han_in_replacement": need_han,
+        "needed_han_distinct_from_retained": need_distinct,
+        "remaining_attempts_after_this": MAX_PARAGRAPH_ATTEMPTS - attempt,
+        "next_full_attempt": 4 if attempt < 4 else None,
+    }
+    if feasible:
+        budget.update(min_replacement=low, max_replacement=high)
+        instruction = (
+            f"本次替換文字請用 {low}–{high} 個 Unicode 字元（含標點），完成後才在整段長度範圍內。"
+        )
+        if combined_low <= high:
+            budget["minimum_with_han"] = combined_low
+        else:
+            instruction += " 此句的字元容量無法同時填補漢字缺口；須分次修訂。"
+    else:
+        shortest = 1 if i in written and len(written) <= 2 else 0
+        # Every offered step shortens an overlong paragraph. Preserve at least one
+        # substantive character when this slot is required to retain two sentences.
+        nonfinal = i < len(sentences) - 1
+        shortest += int(shortest > 0 and nonfinal)
+        max_step = min(MAX_REPLACEMENT_LENGTH, len(sentences[i]) - 1)
+        budget["minimum_remaining_excess"] = max(0, kept + shortest - MAX_PROSE_LENGTH)
+        if shortest <= max_step:
+            budget.update(min_step=shortest, max_step=max_step)
+            instruction = f"單次替換無法進入整段範圍；本次可先縮為 {shortest}–{max_step} 字元，再依下次實測調整。"
+        else:
+            instruction = "保留其餘句後，此句沒有能縮短整段的合法長度；請先處理指定的內容問題。"
+    if not budget["han_and_length_capacity"]:
+        if attempt == MAX_PARAGRAPH_ATTEMPTS:
+            instruction += "本段已到最後一次，剩餘步數無法完成這些修復。"
+        elif attempt < 4:
+            instruction += "第 4 稿可重新撰寫完整段落。"
+    instruction += (
+        f" 保留其他句共 {kept} 字元，目前整段 {measured['codepoints']}，須 {MIN_PROSE_LENGTH}–{MAX_PROSE_LENGTH}。"
+        f" 正文中可計漢字 {measured['han']}/{MIN_HAN}，相異漢字 {measured['distinct_han']}/{MIN_DISTINCT_HAN}。"
+        f" 此替換至少需含 {need_han} 個計入的漢字，並補 {need_distinct} 種保留句未用的不同漢字。"
+        "用核准資料說明本段任務，重複填字不能補足相異漢字；字數合格後仍須通過內容審查。"
+    )
+    return i, budget, instruction
+
+
+def target_sentence(previous, *, evidence=None, length_attempt=None):
     sentences = sentence_slices(previous["author_source"])
     diagnostics = previous["result"]["diagnostics"]
+    length_diagnostics = [d for d in diagnostics if d["issue"] in LENGTH_ISSUES]
+    length = length_attempt is not None and bool(length_diagnostics)
+    specific = []
+    if length:
+        specific = [
+            d
+            for d in diagnostics
+            if d["issue"] not in LENGTH_ISSUES | {"UNCHANGED_FAILED_CANDIDATE"}
+        ]
+        diagnostics = specific or sorted(
+            length_diagnostics, key=lambda d: d["issue"] != "PARAGRAPH_LENGTH_SCOPE"
+        )
     for d in diagnostics:
         i = d.get("sentence")
         if type(i) is not int:
@@ -624,6 +747,14 @@ def target_sentence(previous, *, evidence=None):
         # Missing evidence/insufficient prose can legitimately require adding a sentence.
         i = next((j for j in reversed(range(len(sentences))) if sentences[j].strip()), 0)
         d = diagnostics[0]
+    extra = {}
+    repair = d.get("repair", d["issue"])
+    if length:
+        i, budget, instruction = length_target(
+            previous, sentences, i, bool(specific), length_attempt
+        )
+        extra = {"length_feedback": budget}
+        repair = (repair + " " if specific else "") + instruction
     raw = sentences[i]
     return {
         "sentence": i,
@@ -631,7 +762,8 @@ def target_sentence(previous, *, evidence=None):
         "previous_text": raw,
         "source_sha256": sha256(raw.encode()).hexdigest(),
         "mode": "replace_sentence",
-        "repair": d.get("repair", d["issue"]),
+        "repair": repair,
+        **extra,
         **numeric_repair_evidence(d, previous["author_source"], raw, evidence or {}),
         **({k: d[k] for k in ("claim", "basis")} if "claim" in d and "basis" in d else {}),
     }

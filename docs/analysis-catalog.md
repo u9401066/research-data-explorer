@@ -146,4 +146,6 @@ Metadata distinguishes overlap, touching, disjoint intervals and unavailable
 estimates. Each input points to its original card. These comparisons describe
 summary intervals and do not estimate individual classification probabilities.
 
+在 0.7.2 實驗候選版，新開啟的段落工作會記錄原文 Unicode 字元數、漢字數、相異漢字數與原句邊界。需修篇幅時，RDE 依保留的句子計算可行的替換長度，附上需要補足的漢字、定位與剩餘額度。帶有科學或數值定位的問題優先；無法在一次換句達標時，收據明確標明。
+
 在 0.7.1 實驗候選版，新開啟的段落協定會將作者明列的分組代碼核回實際觀測到的組別，並將分位數方法編號核回原生方法定義，留下原字元位置。逐次修訂記錄正文、附件是否實際改變，以及相同候選是否曾退回。段內出現重複句時，回饋定位到後一次出現的位置。
