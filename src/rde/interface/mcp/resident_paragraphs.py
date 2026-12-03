@@ -279,7 +279,7 @@ def rationale_issues(choice, scope, observed, previous):
 
 
 def observe(project, entry, scope, anchor, folder, turn, response):
-    if turn not in range(1, 19) or turn > 1 and not (folder / f"action-{turn-1}.json").exists():
+    if turn not in range(1, 19) or turn > 1 and not (folder / f"action-{turn - 1}.json").exists():
         raise ValueError("INVALID_ACTION_SEQUENCE")
     receipt = folder / f"action-{turn}.json"
     if receipt.exists():
@@ -511,6 +511,31 @@ def paragraph_path(folder, turn, attempt):
     return folder / f"paragraph-{turn:02}-{attempt}.json"
 
 
+def revision_effect(folder, turn, attempt, previous, author, presentation):
+    # Compare only sealed submissions to the same paragraph. Earlier judgments
+    # describe history; the current review still evaluates its own evidence.
+    matched = None
+    for number in range(attempt - 1, 0, -1):
+        item = (
+            previous
+            if number == attempt - 1
+            else read_sealed(paragraph_path(folder, turn, number))["payload"]
+        )
+        if (
+            item["result"]["status"] == "repair"
+            and item["author_source"] == author
+            and item["presentation"] == presentation
+        ):
+            matched = number
+            break
+    return {
+        "base_attempt": attempt - 1,
+        "prose_changed": author != previous["author_source"],
+        "presentation_changed": presentation != previous["presentation"],
+        "matching_failed_attempt": matched,
+    }
+
+
 def accepted(folder, turn):
     for attempt in range(1, v3.MAX_PARAGRAPH_ATTEMPTS + 1):
         path = paragraph_path(folder, turn, attempt)
@@ -605,26 +630,35 @@ def clean_text(text):
     return re.sub(r"\{\{[^{}]*\}\}|https?://\S+|[^\w\u3400-\u9fff]", "", text).casefold()
 
 
-def repetition(raw, prior):
+def repetition_diagnostic(raw, prior):
     def grams(s):
         return {s[i : i + 5] for i in range(len(s) - 4)}
 
     current = clean_text(raw)
-    sentences = {clean_text(s) for s in re.split(r"[。！？；\n]", raw) if len(clean_text(s)) >= 18}
-    all_sentences = [
-        clean_text(s) for s in re.split(r"[。！？；\n]", raw) if len(clean_text(s)) >= 18
-    ]
-    if len(sentences) != len(all_sentences):
-        return "WITHIN_PARAGRAPH_REPETITION"
+    sentences = {}
+    for match in re.finditer(r"[^。！？；\n]+", raw):
+        key = clean_text(match[0])
+        if len(key) < 18:
+            continue
+        if key in sentences:
+            start, end = sentences[key]
+            return {
+                "issue": "WITHIN_PARAGRAPH_REPETITION",
+                "start": match.start(),
+                "end": match.end(),
+                "quote": match[0],
+                "first_occurrence": {"start": start, "end": end},
+            }
+        sentences[key] = match.span()
     shingles = grams(current)
     for item in prior:
         old = item["author_source"]
         old_sentences = {clean_text(s) for s in re.split(r"[。！？；\n]", old)}
         old_grams = grams(clean_text(old))
-        if sentences & old_sentences or (
+        if sentences.keys() & old_sentences or (
             shingles and len(shingles & old_grams) / len(shingles) >= 0.52
         ):
-            return "REPEATED_PARAGRAPH_CONTENT"
+            return {"issue": "REPEATED_PARAGRAPH_CONTENT"}
     return None
 
 
@@ -837,8 +871,8 @@ def check_paragraph(
         problem("GROUP_TABLE_PLACEMENT", expected=1 if kind == "table" else 0)
     if len(text) > 20000 or len(raw) > 5000:
         problem("REVIEW_SIZE_LIMIT")
-    if code := repetition(raw, prior):
-        problem(code)
+    if repeated := repetition_diagnostic(raw, prior):
+        diagnostics.append(repeated)
     diagnostics.extend(scientific_issues(raw, scope))
     dictionary_checks, dictionary_issues = dictionary_claims(raw, scope) if modern else ([], [])
     diagnostics.extend(dictionary_issues)
@@ -1286,6 +1320,10 @@ def paragraph_v3(
             )
             if require_boundary:
                 prompt += "\n後面還有另一句。請精簡替換文字並以 。！？!? 其中一個字元結尾，或以空字串刪除這句。"
+        if previous and (effect := previous["result"].get("revision_effect")):
+            result["previous_revision_effect"] = effect
+            if effect["matching_failed_attempt"] is not None:
+                prompt += f"\n前稿的正文與附件選擇和本段第 {effect['matching_failed_attempt']} 稿完全相同，請核對本輪指出的問題。"
         result["prompt"] = prompt
         result.update(
             feedback(
@@ -1370,6 +1408,10 @@ def paragraph_v3(
     }
     record.update(attempt=attempt, response=response, semantic_review=semantic_review, **meta)
     record["result"].update(meta)
+    if previous and not issue:
+        record["result"]["revision_effect"] = revision_effect(
+            path.parent, turn, attempt, previous, author, presentation
+        )
     record["result"]["checklist"].append({"check": "model_edits_valid", "passed": not issue})
     if semantic_review is not None:
         record["result"]["checklist"].append(
