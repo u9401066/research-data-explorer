@@ -4,6 +4,7 @@ from decimal import Decimal
 import re
 
 from rde.interface.mcp.resident_bindings import expand
+from rde.interface.mcp.resident_claim_context import qualified_relation
 from rde.interface.mcp.resident_tables import display_stat, summary_tables
 from rde.interface.mcp.resident_numbers import FOLD
 
@@ -29,6 +30,75 @@ METRICS = {
     "median_difference": r"中位數(?:之|的)?差",
 }
 TOKEN = re.compile(r"\{\{R(\d+\.\d+)\}\}|\[R(\d+\.\d+)\]")
+
+
+# A scalar placeholder substitutes one native field. This grammar only types a
+# directly attached label. A list of operands or a qualified proposition needs review.
+_INLINE_NAMES = {
+    **METRICS,
+    "mean_difference": r"(?:平均(?:數|值)?|均值)(?:之|的)?差(?:異|距|值)?|(?<![a-z])(?:mean difference|difference (?:in|of|between) (?:the )?means)(?![a-z0-9_])",
+    "median_difference": r"中位(?:數|值)?(?:之|的)?差(?:異|距|值)?|(?<![a-z])(?:median difference|difference (?:in|of|between) (?:the )?medians)(?![a-z0-9_])",
+    "mean": r"平均(?:數|值)?|均值|(?<![a-z])mean(?![a-z0-9_])",
+    "median": r"中位(?:數|值)?|(?<![a-z])median(?![a-z0-9_])",
+    "sd": r"(?:樣本)?標準差|(?<![a-z])(?:standard deviation|SD)(?![a-z])",
+}
+_INLINE_LABEL = re.compile(
+    "(?:"
+    + "|".join(f"(?P<{k}>{v})" for k, v in _INLINE_NAMES.items())
+    + ")"
+    + r"\s*(?:(?:約為|分別為|為|是|達|約|等於|is\b|was\b|equals\b)\s*)?"
+    + r"(?:[:：=＝]\s*)?(?P<opening>[（(])?\s*$",
+    re.I,
+)
+_NEXT_OPERAND = re.compile(
+    r"^\s*[)）]?\s*(?:[，,、及與和＋+－−-]|以及|and\b|minus\b|versus\b|vs\.?)\s*[（(]?\s*\{\{R\d+\.\d+\}\}",
+    re.I,
+)
+
+
+def attached_statistic(clause, following):
+    match = _INLINE_LABEL.search(clause)
+    if not match or _NEXT_OPERAND.match(following):
+        return None
+    opening = match["opening"]
+    if opening and not following.lstrip().startswith({"(": ")", "（": "）"}[opening]):
+        return None
+    statistic = next(k for k in _INLINE_NAMES if match[k] is not None)
+    start, end = match.span(statistic)
+    prefix = clause[:start]
+    if qualified_relation(clause, start, end) or re.search(
+        r"(?:非|並非|而非|不同於|有別於|\bnot (?:an? |the )?|\brather than |\bof (?:the )?)\s*$",
+        prefix,
+        re.I,
+    ):
+        return None
+    return statistic, start, end
+
+
+def statistic_mismatch(raw, token, card, field, start, end):
+    return {
+        "issue": "CITATION_METRIC_MISMATCH",
+        "start": start,
+        "end": token.end(),
+        "quote": raw[start : token.end()],
+        "expected": card["label"],
+        "repair": "核對這個統計名稱與所引卡的 statistic；若要引用組間差，請核對比較組及參照組。",
+        "citation_checks": [
+            {
+                "reference": "R" + token.group(1),
+                "condition": "statistic",
+                "claimed_statistic": field,
+                "statistic": card["statistic"],
+                "label_span": [start, end],
+                "token_span": [token.start(), token.end()],
+                **{
+                    k: card[k]
+                    for k in ("group", "reference_group", "artifact_id", "sha256", "pointer")
+                    if k in card
+                },
+            }
+        ],
+    }
 
 
 def contrast_direction(clause, card):

@@ -332,7 +332,11 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
 
         def seal_earlier_protocol(path, payload):
             if path.name == "open.json":
-                payload = {k: v for k, v in payload.items() if k != "citation_condition_version"}
+                payload = {
+                    k: v
+                    for k, v in payload.items()
+                    if k not in {"citation_condition_version", "statistic_label_version"}
+                }
             return write(path, payload)
 
         with monkeypatch.context() as before:
@@ -342,6 +346,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
     opened = call("open")
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
     assert opened.get("citation_condition_version") == (None if previously_opened else 1)
+    assert opened.get("statistic_label_version") == (None if previously_opened else 1)
     assert opened["edit_boundary_version"] == 1
     assert opened["quoted_group_level_version"] == 1
     assert opened["source_identifier_version"] == 1
@@ -472,6 +477,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         assert draft["editorial_slices_version"] == 1
         assert draft["authored_evidence_version"] == 1
         assert draft.get("citation_condition_version") == (None if previously_opened else 1)
+        assert draft.get("statistic_label_version") == (None if previously_opened else 1)
         assert draft["quoted_group_level_version"] == 1
         assert draft["source_identifier_version"] == 1
         assert draft["evidence_receipts"].keys() == draft["editor_evidence"].keys()

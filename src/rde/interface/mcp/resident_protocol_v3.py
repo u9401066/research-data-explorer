@@ -715,7 +715,7 @@ def length_target(previous, sentences, default, fixed, attempt):
 
 
 def citation_revisions(diagnostics, sentence=None):
-    """Keep the next edit grounded in the first three distinct numerical spans."""
+    """Keep the next edit grounded in the first three distinct numeric or statistic citation spans."""
     result = []
     seen = set()
     for d in diagnostics:

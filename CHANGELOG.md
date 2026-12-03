@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.4] - experimental candidate
+
+- Check an explicit statistic attached to a single native scalar, including parenthesized estimates and contrasts. Mismatches identify both author spans, the statistic and native pointer in sentence revision and revisit feedback. Existing open jobs retain the rules sealed at creation.
+
 ## [0.7.3] - experimental candidate
 
 - New paragraph-v3 reviews locate each unmatched authored number and record the first unmet condition for each candidate evidence card. When the check involves a group contrast, the receipt includes the two source roles and the detected direction when available.

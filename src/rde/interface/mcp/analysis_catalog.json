@@ -695,7 +695,7 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_citations.py",
-      "sha256": "d1e8649e8d55667db8f99833adfcf42f7e2f54832c8126ff47e4a08160492b29"
+      "sha256": "619aadc7c36adeb2bd4d68ce8c67d12db8e5e37785980cd1b60b6e038608cdfe"
     },
     {
       "path": "src/rde/interface/mcp/resident_claim_context.py",
@@ -711,11 +711,11 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "e4fea6a67373965ec1931b4304abb0b79bf077d65845de9624dac5fbe89f236c"
+      "sha256": "fab1fd626f139a14134707b6663468669a7738f30ce6e090d68f9433005db146"
     },
     {
       "path": "src/rde/interface/mcp/resident_protocol_v3.py",
-      "sha256": "d9dbaf486028e7e6f9b3f6936175b5e3ddbff8131e364492454aaa8fc6427f2a"
+      "sha256": "3e7a730173ca2745186470b9c8ecb6caee97bb8ec71dc9c88fe10329f850ab9b"
     },
     {
       "path": "src/rde/interface/mcp/resident_reasoning.py",
@@ -10864,5 +10864,5 @@
       ]
     }
   ],
-  "catalog_sha256": "d8ed8aaf878bb582613b6547b27874e80a87a6be87e6b1293a394a025efdc4c8"
+  "catalog_sha256": "5c56b0161fc2697231aa9d99289b507901c4150064ccf4f5896f50b2e91780d8"
 }

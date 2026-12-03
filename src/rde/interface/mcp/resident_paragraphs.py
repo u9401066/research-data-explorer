@@ -30,7 +30,9 @@ from rde.interface.mcp.resident import (
 )
 from rde.interface.mcp.resident_bindings import displayed
 from rde.interface.mcp.resident_citations import (
+    attached_statistic,
     contrast_direction,
+    statistic_mismatch,
     matches_authored_number,
     numeric_links,
     render,
@@ -710,7 +712,7 @@ def scope_numbers(raw, scope, cards, *, dictionary_spans=()):
     ]
 
 
-def claim_context(raw, cards, *, strict_contrasts=False):
+def claim_context(raw, cards, *, strict_contrasts=False, statistic_labels=False):
     """Catch explicit adjacent wrong labels; qualitative scientific meaning still needs review."""
     names = {
         "mean": r"平均(?:數|值)?",
@@ -730,49 +732,62 @@ def claim_context(raw, cards, *, strict_contrasts=False):
         c = cards.get(m.group(1))
         if not c:
             continue
-        clause = re.split(r"[，,。；;：:\n]|\}\}", raw[: m.start()])[-1]
-        for field, name in names.items():
-            label = re.search(
-                r"(?:" + name + r")(?:約為|分別為|為|是|達|約|等於)?\s*$", clause, re.I
-            )
-            if not label:
+        if statistic_labels:
+            clause = re.split(r"[，,。！？!?；;\n]|\}\}", raw[: m.start()])[-1]
+            label = attached_statistic(clause, raw[m.end() :])
+            if label is None:
                 continue
+            field, start, end = label
             if field != c["statistic"]:
-                out.append(
-                    {
-                        "issue": "CITATION_METRIC_MISMATCH",
-                        "quote": clause[-60:] + m.group(),
-                        "expected": c["label"],
-                    }
+                offset = m.start() - len(clause)
+                out.append(statistic_mismatch(raw, m, c, field, offset + start, offset + end))
+            prefix = clause[:start]
+        else:
+            clause = re.split(r"[，,。；;：:\n]|\}\}", raw[: m.start()])[-1]
+            for field, name in names.items():
+                label = re.search(
+                    r"(?:" + name + r")(?:約為|分別為|為|是|達|約|等於)?\s*$", clause, re.I
                 )
-            prefix = clause[: label.start()]
-            if strict_contrasts and c.get("reference_group"):
-                # The last named group before a difference can correctly be the reference.
-                direction = contrast_direction(clause, c)
-                if direction in ("reference_minus_comparison", "ambiguous"):
+                if not label:
+                    continue
+                if field != c["statistic"]:
                     out.append(
                         {
-                            "issue": "CITATION_CONTRAST_DIRECTION",
-                            "quote": clause[-100:] + m.group(),
-                            "expected": c["label"],
-                            "repair": "若在句內為組別署名，請明確按比較組減參照組標示差值；所選卡的 group 與 reference_group 可分別核對。",
-                        }
-                    )
-                break
-            for g in groups:
-                if g != c.get("group") and re.search(
-                    r"(?<![\w.])" + re.escape(g) + r"(?:組|群)?(?:的|之)?\s*$",
-                    prefix,
-                    re.ASCII | re.I,
-                ):
-                    out.append(
-                        {
-                            "issue": "CITATION_GROUP_MISMATCH",
+                            "issue": "CITATION_METRIC_MISMATCH",
                             "quote": clause[-60:] + m.group(),
                             "expected": c["label"],
                         }
                     )
-            break
+                prefix = clause[: label.start()]
+                break
+            else:
+                continue
+        if strict_contrasts and c.get("reference_group"):
+            # The last named group before a difference can correctly be the reference.
+            direction = contrast_direction(clause, c)
+            if direction in ("reference_minus_comparison", "ambiguous"):
+                out.append(
+                    {
+                        "issue": "CITATION_CONTRAST_DIRECTION",
+                        "quote": clause[-100:] + m.group(),
+                        "expected": c["label"],
+                        "repair": "若在句內為組別署名，請明確按比較組減參照組標示差值；所選卡的 group 與 reference_group 可分別核對。",
+                    }
+                )
+            continue
+        for g in groups:
+            if g != c.get("group") and re.search(
+                r"(?<![\w.])" + re.escape(g) + r"(?:組|群)?(?:的|之)?\s*$",
+                prefix,
+                re.ASCII | re.I,
+            ):
+                out.append(
+                    {
+                        "issue": "CITATION_GROUP_MISMATCH",
+                        "quote": clause[-60:] + m.group(),
+                        "expected": c["label"],
+                    }
+                )
     return out
 
 
@@ -790,6 +805,7 @@ def check_paragraph(
     identifier_scope=None,
     revision_length_feedback=False,
     citation_condition_feedback=False,
+    statistic_labels=False,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -906,7 +922,9 @@ def check_paragraph(
         explain=citation_condition_feedback,
     )
     diagnostics.extend(numbers)
-    diagnostics.extend(claim_context(raw, cards, strict_contrasts=modern))
+    diagnostics.extend(
+        claim_context(raw, cards, strict_contrasts=modern, statistic_labels=statistic_labels)
+    )
     null_checks = []
     binding_text = text
     number_checks = []
@@ -1251,6 +1269,8 @@ def paragraph_v3(
             result["source_identifier_version"] = 1
         if opened.get("quoted_group_level_version") == 1:
             result["quoted_group_level_version"] = 1
+        if opened.get("statistic_label_version") == 1:
+            result["statistic_label_version"] = 1
         if opened.get("citation_condition_version") == 1:
             result["citation_condition_version"] = 1
         if opened.get("revision_length_version") == 1:
@@ -1448,6 +1468,7 @@ def paragraph_v3(
         extra_diagnostics=extra,
         revision_length_feedback=draft.get("revision_length_version") == 1,
         citation_condition_feedback=draft.get("citation_condition_version") == 1,
+        statistic_labels=draft.get("statistic_label_version") == 1,
         identifier_scope=draft["source_scope"]
         if draft.get("source_identifier_version") == 1
         else None,
@@ -1506,6 +1527,7 @@ def run_paragraphs(
                     "edit_boundary_version": 1,
                     "revision_length_version": 1,
                     "citation_condition_version": 1,
+                    "statistic_label_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,
