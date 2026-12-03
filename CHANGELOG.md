@@ -15,6 +15,11 @@ The Python package and VS Code extension share the release version.
 
 - MCP responses carry a per-delivery input digest, invocation ID, source and artifact identities, and error disposition. The new read-only `review_research_action` verifies quoted scalar claims against JSON pointers in project-owned, hash-pinned artifacts before the next model turn. Feedback identifies issues without supplying manuscript text.
 
+### Audit integrity
+
+- New decision and deviation log entries are hash-chained, with the latest digest kept in a separate head file. Edits, deletion, reordering and truncation stay detectable after a restart (H-010). Entries written earlier are reported as `legacy_unverified`. The chain has no secret key, so it cannot stop someone who can rewrite both files.
+- When automl-stat-mcp fails and the local engine is used instead, the failure type and HTTP status are kept in the tool output, artifacts and decision log. Response bodies and messages that could quote data are left out.
+
 ## [0.6.1] - 2026-10-19
 
 ### Windows persistence

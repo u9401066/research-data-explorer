@@ -17,6 +17,7 @@ import math
 import os
 from typing import Any
 
+import httpx
 import numpy as np
 import pandas as pd
 
@@ -77,6 +78,34 @@ LOCAL_ADVANCED_LITE = frozenset(
 )
 
 
+def _failure_evidence(error: Exception) -> dict[str, Any]:
+    """Describe a vendor failure without copying data values into audit records.
+
+    Only the type and HTTP status are kept. Any message, including one from the
+    HTTP client, can quote response bytes or cell values.
+    """
+    evidence: dict[str, Any] = {"error_type": type(error).__name__}
+    if isinstance(error, httpx.HTTPStatusError):
+        evidence["http_status"] = error.response.status_code
+    return evidence
+
+
+def describe_failure(delegation: dict[str, Any] | None) -> str | None:
+    """Name the engine failure without saying which engine ran next."""
+    if not delegation or delegation.get("status") != "failed":
+        return None
+    status = delegation.get("http_status")
+    reason = delegation["error_type"] + (f" (HTTP {status})" if status else "")
+    return f"{delegation['preferred_engine']} 執行失敗：{reason}"
+
+
+def describe_fallback(delegation: dict[str, Any] | None) -> str | None:
+    """Explain a failed delegation to the reader, or return None."""
+    if not delegation or delegation.get("status") != "failed":
+        return None
+    return f"⚠️ **引擎備援:** {describe_failure(delegation)}；以下結果由本地引擎產生。"
+
+
 class AnalysisDelegator:
     """Routes analysis requests to the best available engine."""
 
@@ -135,11 +164,21 @@ class AnalysisDelegator:
         if normalized in LOCAL_ONLY:
             return self._run_local(df, normalized, config)
 
-        # automl-preferred — try automl first
-        if normalized in AUTOML_PREFERRED and self._check_automl():
+        # automl-preferred — try automl first, and record why it was not used
+        if normalized not in AUTOML_PREFERRED:
+            return self._run_local(df, normalized, config)
+
+        delegation: dict[str, Any] = {"preferred_engine": "automl-stat-mcp"}
+        if not self._check_automl():
+            delegation["status"] = "unavailable"
+        else:
             try:
-                return self._run_automl(df, normalized, config)
+                return {
+                    **self._run_automl(df, normalized, config),
+                    "delegation": {**delegation, "status": "completed"},
+                }
             except Exception as e:
+                delegation.update(status="failed", **_failure_evidence(e))
                 logger.warning(
                     "automl delegation failed for %s: %s — falling back to local",
                     analysis_type,
@@ -147,7 +186,7 @@ class AnalysisDelegator:
                 )
 
         # Fallback to local
-        return self._run_local(df, normalized, config)
+        return {**self._run_local(df, normalized, config), "delegation": delegation}
 
     def _run_automl(
         self,
