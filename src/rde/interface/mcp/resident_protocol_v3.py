@@ -45,7 +45,7 @@ def empty_presentation():
     return {"evidence_ids": [], "group_table": False, "source_ids": [], "link_source": False}
 
 
-def presentation_schema(evidence, sources, table, target=None):
+def presentation_schema(evidence, sources, table, target=None, *, require_boundary=False):
     def ids(keys, maximum):
         return {
             "type": "array",
@@ -75,7 +75,15 @@ def presentation_schema(evidence, sources, table, target=None):
                 "type": "object",
                 "properties": {
                     "sentence": {"type": "integer", "const": target},
-                    "text": {"type": "string", "maxLength": MAX_REPLACEMENT_LENGTH},
+                    "text": {
+                        "type": "string",
+                        "maxLength": MAX_REPLACEMENT_LENGTH,
+                        **(
+                            {"pattern": r"^([^。！？!?\r\n]*[。！？!?])?$"}
+                            if require_boundary
+                            else {}
+                        ),
+                    },
                 },
                 "required": ["sentence", "text"],
                 "additionalProperties": False,
@@ -147,6 +155,10 @@ def parse_author(raw, draft):
         ):
             raise ValueError("INVALID_TARGETED_EDIT")
     parts = draft["sentences"].copy()
+    if draft.get("edit_boundary_version") == 1 and t < len(parts) - 1:
+        replacement = e["text"]
+        if replacement and replacement[-1] not in "。！？!?":
+            raise ValueError("INVALID_SENTENCE_BOUNDARY")
     parts[t] = e["text"]
     return "".join(parts), presentation
 

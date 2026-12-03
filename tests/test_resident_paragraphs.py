@@ -324,6 +324,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
     call, csv = protocol
     opened = call("open")
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
+    assert opened["edit_boundary_version"] == 1
     request = opened["researcher_request"]
     assert request == "不同組別的測量值呈現何種描述性差異？\n依核准方向比較並解釋樣本涵蓋的限制。"
 
@@ -473,6 +474,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
                 draft = call("draft", turn, attempt)
                 check_request(draft)
                 t = draft["repair_target"]["sentence"]
+                assert draft["edit_boundary_version"] == 1
                 assert draft["repair_target"]["basis"] == "scope.dictionary"
                 assert (
                     draft["response_schema"]["properties"]["edits"]["items"]["properties"][
@@ -482,12 +484,17 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
                 )
                 bad = json.dumps(
                     dict(
-                        result["presentation"], edits=[{"sentence": t + 1, "text": "錯誤的句位。"}]
+                        result["presentation"],
+                        edits=[{"sentence": t + 1, "text": "錯誤的句位。"}]
+                        if attempt == 2
+                        else [{"sentence": t, "text": "只替換這一句但尚未收尾"}],
                     ),
                     ensure_ascii=False,
                 )
                 result = call("review", turn, attempt, bad, reviewer(bad, author, 0))
-                assert "INVALID_TARGETED_EDIT" in result["issues"] and not result["edit_applied"]
+                code = "INVALID_TARGETED_EDIT" if attempt == 2 else "INVALID_SENTENCE_BOUNDARY"
+                assert code in result["issues"] and not result["edit_applied"]
+                assert result["author_source_sha256"] == hashlib.sha256(author.encode()).hexdigest()
             with pytest.raises(ValueError, match="EARLIER_PARAGRAPH"):
                 call("draft", turn, 4)
         else:

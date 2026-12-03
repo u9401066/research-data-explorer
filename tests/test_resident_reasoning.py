@@ -254,6 +254,40 @@ def test_sentence_repairs_constrained_on_decode_and_on_review():
         )
 
 
+def test_targeted_edit_keeps_neighboring_inventory_sentence_separate():
+    import re
+
+    sentences = ["倉庫位於北側。", "庫存為五公斤。", "明日再盤點。"]
+    schema = presentation_schema({}, {}, False, 1, require_boundary=True)
+    pattern = schema["properties"]["edits"]["items"]["properties"]["text"]["pattern"]
+    opts = {"evidence_ids": [], "source_ids": [], "link_source": False, "group_table": False}
+    draft = {
+        "response_schema": schema,
+        "editorial_basis_version": 1,
+        "source_dictionary": {},
+        "editor_evidence": {},
+        "repair_target": {"sentence": 1},
+        "sentences": sentences,
+    }
+
+    def edit(text, *, target=1, new=True):
+        contract = dict(draft, repair_target={"sentence": target})
+        if new:
+            contract["edit_boundary_version"] = 1
+        raw = json.dumps(dict(opts, edits=[{"sentence": target, "text": text}]))
+        return parse_author(raw, contract)[0]
+
+    for text in ("庫存為 9.6", "盤點結果.", "庫存為零。 ", "盤點結束。」", "貨" * 120):
+        assert not re.fullmatch(pattern, text)
+        with pytest.raises(ValueError, match="INVALID_SENTENCE_BOUNDARY"):
+            edit(text)
+    for text in ("", "庫存為 9.6。", "清點了嗎？", "確認了!", "盤點「完畢」。"):
+        assert re.fullmatch(pattern, text)
+        assert edit(text) == sentences[0] + text + sentences[2]
+    assert edit("改日盤點", target=2) == "".join(sentences[:2]) + "改日盤點"
+    assert edit("庫存為 9.6", new=False) == sentences[0] + "庫存為 9.6" + sentences[2]
+
+
 def test_editor_claim_requires_exact_substring_and_available_basis():
     def h(text):
         return hashlib.sha256(text.encode()).hexdigest()

@@ -99,6 +99,11 @@ attempt 4 informed by the other completed tasks, then targeted edits up to the
 maximum in the original sealed open receipt. New runs allow attempts 5–12.
 Each edit replaces or deletes the diagnosed sentence. Schema version 1 caps
 replacement text at 120 Unicode characters and checks that it is one sentence.
+New v3 runs seal `edit_boundary_version=1`. When a targeted sentence has a
+successor, the model must end its replacement with one of `。！？!?` or explicitly
+delete the target with an empty string. An unfinished replacement keeps the
+previous text and selections for the next review. A sealed older run retains
+its original parsing rule.
 An identical failed prose/presentation cannot advance by resubmission. Set
 `scope.semantic_review="required"` to bind each review to a separate reviewer's raw
 JSON findings, the source, both author hashes and exact sentence quotations. New

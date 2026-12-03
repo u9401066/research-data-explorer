@@ -1180,8 +1180,24 @@ def paragraph_v3(
             "source_dictionary": dictionary,
         }
         target = None if fresh else v3.target_sentence(previous, evidence=evidence)
+        require_boundary = False
+        if (
+            target
+            and read_sealed(prompt_path.parent / "open.json")["payload"].get(
+                "edit_boundary_version"
+            )
+            == 1
+        ):
+            result["edit_boundary_version"] = 1
+            require_boundary = (
+                target["sentence"] < len(sentence_slices(previous["author_source"])) - 1
+            )
         result["response_schema"] = v3.presentation_schema(
-            evidence, dictionary, kind == "table", None if fresh else target["sentence"]
+            evidence,
+            dictionary,
+            kind == "table",
+            None if fresh else target["sentence"],
+            require_boundary=require_boundary,
         )
         role = (
             "交代資料和問題。",
@@ -1260,6 +1276,8 @@ def paragraph_v3(
                 + "\n原選項："
                 + json.dumps(result["base_presentation"], ensure_ascii=False)
             )
+            if require_boundary:
+                prompt += "\n後面還有另一句。請精簡替換文字並以 。！？!? 其中一個字元結尾，或以空字串刪除這句。"
         result["prompt"] = prompt
         result.update(
             feedback(
@@ -1311,13 +1329,16 @@ def paragraph_v3(
             }
         )
     if issue:
-        extra.insert(
-            0,
-            {
-                "issue": issue,
-                "repair": "依本輪宣告的 JSON 欄位、指定句位及本段提供的 ID 重新作答。",
-            },
-        )
+        diagnostic = {
+            "issue": issue,
+            "repair": "依本輪宣告的 JSON 欄位、指定句位及本段提供的 ID 重新作答。",
+        }
+        if issue == "INVALID_SENTENCE_BOUNDARY":
+            diagnostic.update(
+                sentence=draft["repair_target"]["sentence"],
+                repair="替換文字會與下一句相連。請縮短並以句末標點結尾，或以空字串刪除此句。",
+            )
+        extra.insert(0, diagnostic)
     record = check_paragraph(
         project,
         scope,
@@ -1370,6 +1391,7 @@ def run_paragraphs(
             **(
                 {
                     "first_pass_attempts": 3,
+                    "edit_boundary_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,
                     "table_format": "grouped-summaries-v3",
                     "semantic_review": scope.get("semantic_review", "optional"),
