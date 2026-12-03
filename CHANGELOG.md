@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.8] - experimental candidate
+
+- New paragraph-v3 studies give the resident the actual evidence-card capacity and source-bound missing inline references when it revises a rejected draft. During a sentence edit, the feedback also identifies prior selections supporting unchanged sentences. The resident chooses its own revision. Existing study receipts retain their original protocol.
+
 ## [0.7.7] - experimental candidate
 
 - Bind an explicit limitation to its own predicate, population target and author text. Independent statements and double negatives remain eligible for scientific rejection. Existing studies retain their original judgments.

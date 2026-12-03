@@ -1132,7 +1132,9 @@ if __name__ == "__main__":
         parser.exit(1, str(error) + "\n")
     if args.write:
         CATALOG_PATH.write_text(
-            json.dumps(generated, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
+            json.dumps(generated, ensure_ascii=False, indent=2) + "\n",
+            encoding="utf-8",
+            newline="\n",
         )
         print(f"{CATALOG_PATH}: {generated['catalog_sha256']}")
     elif not args.check:

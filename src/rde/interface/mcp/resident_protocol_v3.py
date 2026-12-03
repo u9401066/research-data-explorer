@@ -9,6 +9,7 @@ import re
 from rde.interface.mcp.resident_reasoning import LIMITS, sentence_slices
 from rde.interface.mcp.resident_citations import (
     METRICS,
+    INLINE_REFERENCE,
     contrast_direction,
     matches_authored_number,
     render,
@@ -605,6 +606,76 @@ def editing_evidence(cards, actions, *, turn=None):
         for k, c in cards.items()
         if c["statistic"] in allowed.get(c["label"].split("/")[0], ())
         and type(c["value"]) in (int, float)
+    }
+
+
+def evidence_selection_feedback(previous, schema, target=None):
+    """Explain a rejected inline choice against the real menu and the editable sentence."""
+    if not previous or "INLINE_CARD_NOT_SELECTED" not in previous["result"]["issues"]:
+        return None
+    author = previous["author_source"]
+    source_hash = sha256(author.encode()).hexdigest()
+    if source_hash != previous["author_source_sha256"]:
+        raise ValueError("Previous author bytes differ from their selection receipt")
+    field = schema["properties"]["evidence_ids"]
+    menu = set(field["items"].get("enum", ()))
+    selected = previous["presentation"]["evidence_ids"]
+    diagnostics = {
+        (d.get("start"), d.get("end"), d.get("reference"))
+        for d in previous["result"]["diagnostics"]
+        if d["issue"] == "INLINE_CARD_NOT_SELECTED"
+    }
+    tokens = [(m.start(), m.end(), m[1] or m[2]) for m in INLINE_REFERENCE.finditer(author)]
+    missing = [
+        {"reference": ref, "start": a, "end": b, "selectable": ref in menu}
+        for a, b, ref in tokens
+        if ref not in selected and (a, b, ref) in diagnostics
+    ]
+    if not missing:
+        return None
+    kept = set()
+    if target is not None:
+        parts = sentence_slices(author)
+        if type(target) is not int or not 0 <= target < len(parts):
+            raise ValueError("Editable sentence is outside the previous author text")
+        left = sum(map(len, parts[:target]))
+        right = left + len(parts[target])
+        for check in previous["result"].get("native_number_checks", ()):
+            if check.get("verified") is True and check.get("author_source_sha256") == source_hash:
+                a, b = check["start"], check["end"]
+                if 0 <= a < b <= len(author) and author[a:b] == check["quote"]:
+                    tokens.append((a, b, check["reference"]))
+        kept = {ref for a, b, ref in tokens if ref in selected and (b <= left or a >= right)}
+    available_missing = {row["reference"] for row in missing if row["selectable"]}
+    limit = field["maxItems"]
+    still_available = set(selected) & menu
+    unavailable = sorted(set(selected) - menu)
+    excess = max(0, len(still_available | available_missing) - limit)
+    advice = []
+    if unavailable:
+        advice.append("列出的原選卡已無法在當次選單選取，請核對受影響的敘述。")
+    if any(not row["selectable"] for row in missing):
+        advice.append("不在選單的卡無法明選，請重新核對該項陳述的依據。")
+    if excess:
+        advice.append("保留全部原選卡再加入所引欄位會超過名額。請自行換卡或修訂無法支持的陳述。")
+    elif available_missing:
+        advice.append(
+            "剩餘名額容得下列出的可選卡。請核對組別、統計量、方向與單位，再決定是否選入。"
+        )
+    if kept:
+        advice.append("未改句仍使用列出的選卡，請核對調整後這些句子是否都有可用依據。")
+    return {
+        "prior_attempt": previous["attempt"],
+        "prior_author_source_sha256": source_hash,
+        "editable_sentence": target,
+        "max_items": limit,
+        "selected": list(selected),
+        "previously_selected_unavailable": unavailable,
+        "remaining_slots": max(0, limit - len(still_available)),
+        "missing": missing,
+        "excess_if_added": excess,
+        "selected_in_unchanged_sentences": sorted(kept),
+        "guidance": "".join(advice),
     }
 
 

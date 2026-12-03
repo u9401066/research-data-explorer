@@ -120,6 +120,55 @@ def protocol(tmp_path, request):
     return call, csv
 
 
+def review_fixture(csv, reply, prose, which=None):
+    from rde.interface.mcp.resident_protocol_v3 import sentence_slices
+
+    def h(s):
+        return hashlib.sha256(s.encode()).hexdigest()
+
+    findings = (
+        []
+        if which is None
+        else [
+            {
+                "sentence": which,
+                "issue": "unverified_attribution",
+                "reason": "核對來源對這項主張的支持。",
+                "claim": sentence_slices(prose)[which][:6],
+                "basis": "scope.dictionary",
+            }
+        ]
+    )
+    output = json.dumps({"findings": findings}, ensure_ascii=False)
+    sentences = [i for i, s in enumerate(sentence_slices(prose)) if s.strip()]
+    reviews = []
+    for i in sentences:
+        raw = output if i == which else json.dumps({"findings": []}, ensure_ascii=False)
+        reviews.append(
+            {"sentence": i, "reviewer_response": raw, "reviewer_response_sha256": h(raw)}
+        )
+        if i == which:
+            break
+    return {
+        **({"sentence_reviews": reviews} if 2 <= len(sentences) <= 4 else {}),
+        "source_sha256": h(csv.read_text("utf-8")),
+        "response_sha256": h(reply),
+        "author_source_sha256": h(prose),
+        "reviewer_response": output,
+        "reviewer_response_sha256": h(output),
+        "reviewer": "fixture-reviewer",
+        "verdict": "repair" if findings else "accept",
+        "diagnostics": [
+            {
+                "issue": f["issue"],
+                "quote": sentence_slices(prose)[f["sentence"]],
+                "repair": f["reason"],
+            }
+            for f in findings
+        ],
+    }
+
+
 def advance(call):
     opened = call("open")
     assert len(opened["sections"]) == 5 and len(opened["remaining_actions"]) == 6
@@ -342,6 +391,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
                         "sentence_recovery_version",
                         "group_partition_version",
                         "population_limit_version",
+                        "evidence_selection_version",
                     }
                 }
             return write(path, payload)
@@ -351,6 +401,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
             stored = call("open")
         assert call("open") == stored
     opened = call("open")
+    assert opened.get("evidence_selection_version") == (None if previously_opened else 1)
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
     assert opened.get("citation_condition_version") == (None if previously_opened else 1)
     assert opened.get("statistic_label_version") == (None if previously_opened else 1)
@@ -407,52 +458,6 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         if evidence:
             assert options["intent"]["evidence_use"] == evidence["evidence_use"]
 
-    def reviewer(reply, prose, which=None):
-        def h(s):
-            return hashlib.sha256(s.encode()).hexdigest()
-
-        findings = (
-            []
-            if which is None
-            else [
-                {
-                    "sentence": which,
-                    "issue": "unverified_attribution",
-                    "reason": "核對來源對這項主張的支持。",
-                    "claim": sentence_slices(prose)[which][:6],
-                    "basis": "scope.dictionary",
-                }
-            ]
-        )
-        output = json.dumps({"findings": findings}, ensure_ascii=False)
-        sentences = [i for i, s in enumerate(sentence_slices(prose)) if s.strip()]
-        reviews = []
-        for i in sentences:
-            raw = output if i == which else json.dumps({"findings": []}, ensure_ascii=False)
-            reviews.append(
-                {"sentence": i, "reviewer_response": raw, "reviewer_response_sha256": h(raw)}
-            )
-            if i == which:
-                break
-        return {
-            **({"sentence_reviews": reviews} if 2 <= len(sentences) <= 4 else {}),
-            "source_sha256": h(csv.read_text("utf-8")),
-            "response_sha256": h(reply),
-            "author_source_sha256": h(prose),
-            "reviewer_response": output,
-            "reviewer_response_sha256": h(output),
-            "reviewer": "fixture-reviewer",
-            "verdict": "repair" if findings else "accept",
-            "diagnostics": [
-                {
-                    "issue": f["issue"],
-                    "quote": sentence_slices(prose)[f["sentence"]],
-                    "repair": f["reason"],
-                }
-                for f in findings
-            ],
-        }
-
     def payload(draft, turn):
         kind = TASKS[turn][1] if turn else "design"
         stats = {
@@ -502,7 +507,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
             model["prose"] += "A組中位數為四點零零 cm。"
         author = model["prose"]
         reply = json.dumps(model, ensure_ascii=False)
-        verdict = reviewer(reply, author, 0 if turn == 0 else None)
+        verdict = review_fixture(csv, reply, author, 0 if turn == 0 else None)
         if turn == 0:
             with pytest.raises(ValueError, match="EXTERNAL_REVIEW_REQUIRED"):
                 call("review", turn, response=reply)
@@ -511,7 +516,12 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         if turn == 0:
             assert "EXTERNAL_SCIENTIFIC_REVIEW" in result["issues"]
             with pytest.raises(ValueError, match="REPLAY_CHANGED"):
-                call("review", turn, response=reply, semantic_review=reviewer(reply, author))
+                call(
+                    "review",
+                    turn,
+                    response=reply,
+                    semantic_review=review_fixture(csv, reply, author),
+                )
             for attempt in (2, 3):
                 draft = call("draft", turn, attempt)
                 check_request(draft)
@@ -544,7 +554,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
                     ),
                     ensure_ascii=False,
                 )
-                result = call("review", turn, attempt, bad, reviewer(bad, author, 0))
+                result = call("review", turn, attempt, bad, review_fixture(csv, bad, author, 0))
                 code = "INVALID_TARGETED_EDIT" if attempt == 2 else "INVALID_SENTENCE_BOUNDARY"
                 assert code in result["issues"] and not result["edit_applied"]
                 assert result["author_source_sha256"] == hashlib.sha256(author.encode()).hexdigest()
@@ -581,7 +591,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
     reply = json.dumps(model, ensure_ascii=False)
     assert (
         "UNCHANGED_FAILED_CANDIDATE"
-        in call("review", 0, 4, reply, reviewer(reply, model["prose"]))["issues"]
+        in call("review", 0, 4, reply, review_fixture(csv, reply, model["prose"]))["issues"]
     )
     for attempt in range(5, 12):
         targeted = call("draft", 0, attempt)
@@ -599,7 +609,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         )
         assert (
             "INVALID_TARGETED_EDIT"
-            in call("review", 0, attempt, bad, reviewer(bad, model["prose"]))["issues"]
+            in call("review", 0, attempt, bad, review_fixture(csv, bad, model["prose"]))["issues"]
         )
     final = call("draft", 0, 12)
     target = final["repair_target"]["sentence"]
@@ -611,7 +621,10 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         dict(final["base_presentation"], edits=[{"sentence": target, "text": parts[target]}]),
         ensure_ascii=False,
     )
-    assert call("review", 0, 12, last, reviewer(last, "".join(parts)))["status"] == "observed"
+    assert (
+        call("review", 0, 12, last, review_fixture(csv, last, "".join(parts)))["status"]
+        == "observed"
+    )
     result = call("assemble")
     assert result["status"] == "independent_review_required"
     assert result["manuscript"].splitlines()[0] == "# 不同組別的測量值呈現何種描述性差異？"
@@ -654,3 +667,59 @@ def test_padded_and_repeated_content_cannot_be_passed_as_new_paragraph():
         "INSUFFICIENT_OR_PADDED_PROSE"
         in check_paragraph(project, scope, {}, 3, "好" * 1000, [])["result"]["issues"]
     )
+
+
+@pytest.mark.parametrize("protocol", ["paragraph-v3"], indirect=True)
+def test_scoped_card_feedback_reaches_the_next_author_prompt(protocol):
+    call, csv = protocol
+    opened = call("open")
+    options = opened
+    for index, action in enumerate(PARAGRAPH_ACTIONS, 1):
+        spec = opened["capabilities"][action]
+        intent = {
+            "action": action,
+            "intended_fields": [next(iter(spec["fields"]))],
+            "purpose": spec["purpose"],
+            "reason": "核對授權的欄位與分組。",
+        }
+        if options["prior_evidence"]:
+            intent.update(
+                evidence_use="independent_check",
+                unresolved_question="此欄位在各組有多少可用的觀測？",
+                prior_refs=[],
+            )
+        options = call("observe", index, response=json.dumps(intent, ensure_ascii=False))
+        assert options["status"] == "observed"
+    initial = call("draft", 0, 1)
+    assert "evidence_selection_feedback" not in initial
+    prose = (
+        "𠀀核對原始登錄與檔案版本[R99.99]。"
+        + ("以相同欄位逐列檢查輸入資料並說明觀測單位及記錄規則，" * 5)
+        + "重複內容用來測試退件。"
+    )
+    answer = {
+        "prose": prose,
+        "evidence_ids": [],
+        "group_table": False,
+        "link_source": True,
+        "source_ids": [],
+    }
+    reply = json.dumps(answer, ensure_ascii=False)
+    verdict = call("review", 0, 1, reply, review_fixture(csv, reply, prose))
+    assert verdict["status"] == "repair" and "INLINE_CARD_NOT_SELECTED" in verdict["issues"]
+    draft = call("draft", 0, 2)
+    feedback = draft["evidence_selection_feedback"]
+    assert feedback["prior_author_source_sha256"] == hashlib.sha256(prose.encode()).hexdigest()
+    assert feedback["missing"] == [
+        {
+            "reference": "R99.99",
+            "start": prose.index("["),
+            "end": prose.index("]") + 1,
+            "selectable": False,
+        }
+    ]
+    assert (
+        feedback["max_items"] == draft["response_schema"]["properties"]["evidence_ids"]["maxItems"]
+    )
+    assert json.loads(draft["prompt"].split("依本次選單核對前稿引用。\n")[-1]) == feedback
+    assert call("draft", 0, 2) == draft

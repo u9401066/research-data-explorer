@@ -16,6 +16,9 @@ from rde.interface.mcp.server import create_server
 def test_checked_declaration_matches_live_schemas_and_source_contracts():
     generated = asyncio.run(catalog.build_catalog())
     assert catalog.load_catalog() == generated
+    assert catalog.CATALOG_PATH.read_bytes() == (
+        json.dumps(generated, ensure_ascii=False, indent=2) + "\n"
+    ).encode("utf-8")
     assert generated["catalog_sha256"] == catalog.declaration_hash(generated)
     assert len(generated["families"]) == 25
     assert len(generated["groups"]) == 6

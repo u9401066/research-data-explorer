@@ -159,3 +159,5 @@ summary intervals and do not estimate individual classification probabilities.
 0.7.6 新案封存 group_partition_version=1。若作者點名核准分組欄、列出不同組碼並明述組數，RDE 會核對 group_estimates 原始分組陣列。收據保留每個組碼與組數的 Unicode 字元範圍、原文、段落雜湊與觀測指標。未知組碼、重複或組數矛盾時須修訂。臨床量值照原有引文規則處理。
 
 0.7.7 新案以 population_limit_version=1 封存每次探索理由、待解問題與正文中的抽樣限制。每筆含原稿雜湊與謂詞、對象及子句的字元範圍。雙重否定及另句的肯定斷言仍須科學核對。
+
+0.7.8 新開的 paragraph-v3 研究會封存 evidence_selection_version=1。前稿若因正文用了未選的卡而退件，下次草稿的 evidence_selection_feedback 會附上前稿 SHA-256、Unicode 字元位置、各引用是否出現在當次選單，以及保留原選卡再加入所引卡會超出幾格。逐句編修時另列未改句所用的原選卡，包含原生數值審稿已驗證且原文位置相符的引用。駐站模型負責選卡和修改原文，既有研究以開案時的協定重播。

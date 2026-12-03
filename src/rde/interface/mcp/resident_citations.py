@@ -56,6 +56,9 @@ _NEXT_OPERAND = re.compile(
 )
 
 
+INLINE_REFERENCE = re.compile(r"\{\{(R\d+\.\d+)\}\}|\[(R\d+\.\d+)\]")
+
+
 def attached_statistic(clause, following):
     match = _INLINE_LABEL.search(clause)
     if not match or _NEXT_OPERAND.match(following):

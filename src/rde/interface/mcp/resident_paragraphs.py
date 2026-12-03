@@ -32,6 +32,7 @@ from rde.interface.mcp.resident import (
 )
 from rde.interface.mcp.resident_bindings import displayed
 from rde.interface.mcp.resident_citations import (
+    INLINE_REFERENCE,
     attached_statistic,
     contrast_direction,
     statistic_mismatch,
@@ -901,7 +902,7 @@ def check_paragraph(
                 ),
             )
         if presentation is not None:
-            for m in re.finditer(r"\{\{(R\d+\.\d+)\}\}|\[(R\d+\.\d+)\]", raw):
+            for m in INLINE_REFERENCE.finditer(raw):
                 ref = m.group(1) or m.group(2)
                 if ref not in presentation["evidence_ids"]:
                     problem(
@@ -1481,6 +1482,13 @@ def paragraph_v3(
             result["previous_revision_effect"] = effect
             if effect["matching_failed_attempt"] is not None:
                 prompt += f"\n前稿的正文與附件選擇和本段第 {effect['matching_failed_attempt']} 稿完全相同，請核對本輪指出的問題。"
+        if opened.get("evidence_selection_version") == 1:
+            result["evidence_selection_version"] = 1
+            if selection := v3.evidence_selection_feedback(
+                previous, result["response_schema"], target["sentence"] if target else None
+            ):
+                result["evidence_selection_feedback"] = selection
+                prompt += "\n依本次選單核對前稿引用。\n" + json.dumps(selection, ensure_ascii=False)
         result["prompt"] = prompt
         result.update(
             feedback(
@@ -1634,6 +1642,7 @@ def run_paragraphs(
                     "statistic_label_version": 1,
                     "group_partition_version": 1,
                     "population_limit_version": 1,
+                    "evidence_selection_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,

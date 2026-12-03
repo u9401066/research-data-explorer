@@ -146,6 +146,8 @@ The runtime control layers are:
 
 ## MCP Tool Surface
 
+The 0.7.8 experimental candidate shows a rejected inline reference against the next authoring menu. The model sees which cards are available, how many fit and which earlier selections still support untouched sentences. Each reference points to exact codepoints in the prior author text. [Manuscript protocol](docs/analysis-catalog.md#resident-descriptive-manuscripts)
+
 The 0.7.7 experimental candidate records the original predicate and target of explicit sampling limitations on each exploration and author action. Claims of representativeness still require an appropriate sampling basis.
 
 In the 0.7.6 experimental candidate, counted partitions of the approved grouping variable link to the original group estimates. The review saves codepoint offsets for the authored codes and the count. Separate measurements still require their own evidence.
