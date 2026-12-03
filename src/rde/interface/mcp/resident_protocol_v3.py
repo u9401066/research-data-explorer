@@ -714,6 +714,30 @@ def length_target(previous, sentences, default, fixed, attempt):
     return i, budget, instruction
 
 
+def citation_revisions(diagnostics, sentence=None):
+    """Keep the next edit grounded in the first three distinct numerical spans."""
+    result = []
+    seen = set()
+    for d in diagnostics:
+        if not d.get("citation_checks") or (sentence is not None and d.get("sentence") != sentence):
+            continue
+        span = (d["start"], d["end"])
+        if span in seen:
+            continue
+        seen.add(span)
+        checks = sorted(d["citation_checks"], key=lambda item: item["condition"] == "value")
+        result.append(
+            {
+                **{k: d[k] for k in ("sentence", "start", "end", "numeric", "repair") if k in d},
+                "citation_checks": checks[:3],
+                **({"other_candidate_count": len(checks) - 3} if len(checks) > 3 else {}),
+            }
+        )
+        if len(result) == 3:
+            break
+    return result
+
+
 def target_sentence(previous, *, evidence=None, length_attempt=None):
     sentences = sentence_slices(previous["author_source"])
     diagnostics = previous["result"]["diagnostics"]
@@ -755,6 +779,8 @@ def target_sentence(previous, *, evidence=None, length_attempt=None):
         )
         extra = {"length_feedback": budget}
         repair = (repair + " " if specific else "") + instruction
+    if hints := citation_revisions(previous["result"]["diagnostics"], i):
+        extra["citation_feedback"] = hints
     raw = sentences[i]
     return {
         "sentence": i,

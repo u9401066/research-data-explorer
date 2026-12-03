@@ -317,13 +317,31 @@ def test_exhausted_paragraph_can_continue_without_assembling(protocol):
 
 
 @pytest.mark.parametrize("protocol", ["paragraph-v3"], indirect=True)
-def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(protocol):
+@pytest.mark.parametrize("previously_opened", [False, True])
+def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
+    protocol, previously_opened, monkeypatch
+):
     from rde.interface.mcp.resident_reasoning import sentence_slices
     from rde.interface.mcp.action_review import digest
 
     call, csv = protocol
+    if previously_opened:
+        from rde.interface.mcp import resident_paragraphs as protocol_impl
+
+        write = protocol_impl.write_once
+
+        def seal_earlier_protocol(path, payload):
+            if path.name == "open.json":
+                payload = {k: v for k, v in payload.items() if k != "citation_condition_version"}
+            return write(path, payload)
+
+        with monkeypatch.context() as before:
+            before.setattr(protocol_impl, "write_once", seal_earlier_protocol)
+            stored = call("open")
+        assert call("open") == stored
     opened = call("open")
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
+    assert opened.get("citation_condition_version") == (None if previously_opened else 1)
     assert opened["edit_boundary_version"] == 1
     assert opened["quoted_group_level_version"] == 1
     assert opened["source_identifier_version"] == 1
@@ -439,7 +457,8 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
             else []
         )
         return {
-            "prose": "".join(sentence_slices(prose_fixture(turn))[:3]),
+            "prose": ("總列數為 72 筆，" if turn == 0 else "")
+            + "".join(sentence_slices(prose_fixture(turn))[:3]),
             "evidence_ids": choices,
             "group_table": kind == "table",
             "source_ids": [],
@@ -452,6 +471,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
         assert draft["editorial_basis_version"] == 1
         assert draft["editorial_slices_version"] == 1
         assert draft["authored_evidence_version"] == 1
+        assert draft.get("citation_condition_version") == (None if previously_opened else 1)
         assert draft["quoted_group_level_version"] == 1
         assert draft["source_identifier_version"] == 1
         assert draft["evidence_receipts"].keys() == draft["editor_evidence"].keys()
@@ -480,6 +500,13 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
                 t = draft["repair_target"]["sentence"]
                 assert draft["edit_boundary_version"] == 1
                 assert draft["repair_target"]["basis"] == "scope.dictionary"
+                hints = draft["repair_target"].get("citation_feedback")
+                if previously_opened:
+                    assert hints is None
+                else:
+                    assert hints[0]["numeric"] == "72" and hints[0]["sentence"] == t == 0
+                    assert hints[0]["citation_checks"][0]["condition"] == "no_selected_card"
+                    assert hints[0]["repair"] in draft["prompt"]
                 assert (
                     draft["response_schema"]["properties"]["edits"]["items"]["properties"][
                         "sentence"
@@ -522,6 +549,9 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
     assert call("assemble")["status"] == "withheld"
     revisit = call("draft", 0, 4)
     check_request(revisit)
+    assert revisit["revisit_context"].get("citation_feedback") == hints
+    if not previously_opened:
+        assert hints[0]["repair"] in revisit["prompt"]
     assert revisit["mode"] == "author_json" and [
         r["turn"] for r in revisit["revisit_context"]["accepted_paragraphs"]
     ] == list(range(1, 20))

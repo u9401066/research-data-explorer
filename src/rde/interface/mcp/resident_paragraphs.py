@@ -789,6 +789,7 @@ def check_paragraph(
     approved_group_levels=None,
     identifier_scope=None,
     revision_length_feedback=False,
+    citation_condition_feedback=False,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -902,6 +903,7 @@ def check_paragraph(
             raw, scope, cards, dictionary_spans=(*dictionary_checks, *group_spans, *identifiers)
         ),
         selected_ids=presentation["evidence_ids"] if modern and presentation is not None else None,
+        explain=citation_condition_feedback,
     )
     diagnostics.extend(numbers)
     diagnostics.extend(claim_context(raw, cards, strict_contrasts=modern))
@@ -1249,6 +1251,8 @@ def paragraph_v3(
             result["source_identifier_version"] = 1
         if opened.get("quoted_group_level_version") == 1:
             result["quoted_group_level_version"] = 1
+        if opened.get("citation_condition_version") == 1:
+            result["citation_condition_version"] = 1
         if opened.get("revision_length_version") == 1:
             result["revision_length_version"] = 1
         target = (
@@ -1331,6 +1335,11 @@ def paragraph_v3(
             prompt += "\n這是獨立重訪，從資料重新回答此項任務；先前仍欠核對：" + "、".join(
                 previous["result"]["issues"]
             )
+            if result.get("citation_condition_version") == 1:
+                hints = v3.citation_revisions(previous["result"]["diagnostics"])
+                if hints:
+                    result["revisit_context"]["citation_feedback"] = hints
+                    prompt += "\n前稿未通過的數值引用條件：" + json.dumps(hints, ensure_ascii=False)
             if result.get("revision_length_version") == 1 and v3.LENGTH_ISSUES.intersection(
                 previous["result"]["issues"]
             ):
@@ -1438,6 +1447,7 @@ def paragraph_v3(
         presentation=presentation,
         extra_diagnostics=extra,
         revision_length_feedback=draft.get("revision_length_version") == 1,
+        citation_condition_feedback=draft.get("citation_condition_version") == 1,
         identifier_scope=draft["source_scope"]
         if draft.get("source_identifier_version") == 1
         else None,
@@ -1495,6 +1505,7 @@ def run_paragraphs(
                     "first_pass_attempts": 3,
                     "edit_boundary_version": 1,
                     "revision_length_version": 1,
+                    "citation_condition_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,

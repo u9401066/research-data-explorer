@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.3] - experimental candidate
+
+- New paragraph-v3 reviews locate each unmatched authored number and record the first unmet condition for each candidate evidence card. When the check involves a group contrast, the receipt includes the two source roles and the detected direction when available.
+- Sentence edits receive the findings at their own sentence. The first full revisit receives up to three distinct earlier numerical spans. Previously opened jobs keep their sealed protocol, and numerical linking and release criteria are unchanged.
+
 ## [0.7.2] - experimental candidate
 
 - New paragraph-v3 jobs retain the measured paragraph length, counted Han characters and distinct Han characters in revision feedback. A single-sentence edit receives a feasible replacement range computed from the text it must preserve. When one edit cannot reach the interval, the receipt records the available step and remaining budget.

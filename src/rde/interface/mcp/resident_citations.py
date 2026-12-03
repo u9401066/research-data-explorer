@@ -134,7 +134,110 @@ def matches_authored_number(actual, number):
     return abs(source - authored) <= Decimal("0.5").scaleb(-places)
 
 
-def numeric_links(raw, scope, cards, unchecked, *, selected_ids=None):
+# Each failure describes the first unsatisfied condition for one selected card.
+_CITATION_REPAIRS = {
+    "unselected_inline": "把正文內的卡號列入本段 evidence_ids，或改用本段已選的合適卡號。",
+    "no_selected_card": "從本段可用的原生欄位選擇支持該數值的卡，並在 evidence_ids 明列其 ID。",
+    "unknown_or_nonnumeric_card": "選一張屬於本次原生觀測、含可核數值的卡。",
+    "value": "核對原生卡的數值、捨入精度與數值前的正負號。",
+    "statistic": "把該卡的統計量名稱寫在同一短句。",
+    "multiple_statistics": "每個數值獨立寫清相符的統計量，並與其他統計量分開。",
+    "groups": "在同一短句標明這張卡的組別；若是組間差，要寫出比較組減去參照組。",
+    "dataset_scope": "在這個全資料統計值的同一短句標明計算範圍為全資料。",
+    "contrast_direction": "在同一短句寫明卡中 comparison_group 減去 reference_group 的順序。",
+    "unit": "在數值後標示原生卡所記錄的完整單位。",
+    "extended_unit": "核對數值後完整的單位，尤其是分母、次方或量綱。",
+    "ambiguous_cards": "同時有多張卡符合；明選一張能定位此數值的卡號。",
+}
+
+
+def _card_failure(card, number, clause, cards, scope, inline, tail, item):
+    if not card or type(card.get("value")) not in (float, int):
+        return {"condition": "unknown_or_nonnumeric_card"}
+    if not matches_authored_number(card["value"], number):
+        return {"condition": "value"}
+    field = card["statistic"]
+    if field not in METRICS or not re.search(METRICS[field], clause, re.I):
+        return {"condition": "statistic", "statistic": field}
+    present = {k for k, pattern in METRICS.items() if re.search(pattern, clause, re.I)}
+    for stat in ("mean", "median"):
+        if stat + "_difference" in present:
+            present.discard(stat)
+    if present != {field}:
+        return {"condition": "multiple_statistics", "statistic": field, "detected": sorted(present)}
+    if card.get("group") or not inline:
+        groups = {
+            str(c[k]) for c in cards.values() for k in ("group", "reference_group") if c.get(k)
+        }
+        mentioned = {
+            g
+            for g in groups
+            if re.search(
+                r"(?<![A-Za-z\d])"
+                + re.escape(g)
+                + r"\s*(?:組|群)|(?:組別|組|"
+                + re.escape(scope["group"])
+                + r")\s*[=:：]?\s*"
+                + re.escape(g)
+                + r"(?![A-Za-z\d])",
+                clause,
+                re.I,
+            )
+        }
+        expected = {str(card[k]) for k in ("group", "reference_group") if card.get(k)}
+        roles = {}
+        if card.get("reference_group"):
+            roles = {"comparison_group": card["group"], "reference_group": card["reference_group"]}
+        if mentioned != expected:
+            return {
+                "condition": "groups",
+                "expected_groups": sorted(expected),
+                "detected_groups": sorted(mentioned),
+                **roles,
+            }
+        if (
+            not inline
+            and not expected
+            and not re.search(
+                r"全檔|全表|整體|整份|全資料集|全部(?:紀錄|記錄|資料)|whole dataset|all rows",
+                clause,
+                re.I,
+            )
+        ):
+            return {"condition": "dataset_scope"}
+        if scope.get("manuscript_protocol") == "paragraph-v3" and roles:
+            direction = contrast_direction(clause, card)
+            if direction != "comparison_minus_reference":
+                return {"condition": "contrast_direction", "detected": direction, **roles}
+    unit = card["unit"]
+    if unit == "%" and item.get("implicit_percent"):
+        return None
+    pattern = r"(?:筆|列|個|例|人|份)" if unit == "筆" else re.escape(unit)
+    if unit == "筆" and scope.get("manuscript_protocol") == "paragraph-v3":
+        pattern = r"(?:筆|列|條(?:紀錄|記錄)|rows?\b|records?\b)"
+    match = re.match(r"\s*" + pattern, tail)
+    if not match:
+        return {"condition": "unit", "expected_unit": unit}
+    if scope.get("manuscript_protocol") == "paragraph-v3" and re.match(
+        r"\s*(?:[A-Za-z0-9µμ⁰¹²³⁴⁵⁶⁷⁸⁹₀-₉/%％／^⁄·×＊]|平方|立方)", tail[match.end() :]
+    ):
+        return {"condition": "extended_unit", "expected_unit": unit}
+    return None
+
+
+def _citation_feedback(checks):
+    return {
+        "citation_checks": checks,
+        "repair": (
+            "依此數值選擇一張可支持它的卡。各候選卡的首項不符處見 citation_checks。"
+            if len(checks) > 1
+            else ""
+        )
+        + " ".join(dict.fromkeys(_CITATION_REPAIRS[c["condition"]] for c in checks)),
+    }
+
+
+def numeric_links(raw, scope, cards, unchecked, *, selected_ids=None, explain=False):
     problems, links = [], []
     for item in unchecked:
         if item.get("unrepresentable"):
@@ -155,84 +258,31 @@ def numeric_links(raw, scope, cards, unchecked, *, selected_ids=None):
                     **item,
                     "quote": clause,
                     "repair": "在統計指標及組別旁選用一張相符的 {{R卡號}}；刪除未指向證據的數值。",
+                    **(
+                        _citation_feedback(
+                            [
+                                {
+                                    "condition": "unselected_inline"
+                                    if inline
+                                    else "no_selected_card",
+                                    "inline": ["R" + k for k in sorted(inline)[:3]],
+                                    "selected": ["R" + k for k in sorted(selected)[:3]],
+                                }
+                            ]
+                        )
+                        if explain
+                        else {}
+                    ),
                 }
             )
             continue
-        valid = []
-        for key in tags:
-            c = cards.get(key)
-            if not c or type(c.get("value")) not in (float, int):
-                continue
-            number = item.get("numeric", item["quote"])
-            if not matches_authored_number(c["value"], number):
-                continue
-            field = c["statistic"]
-            if field not in METRICS or not re.search(METRICS[field], clean, re.I):
-                continue
-            present = {k for k, p in METRICS.items() if re.search(p, clean, re.I)}
-            for stat in ("mean", "median"):
-                if stat + "_difference" in present:
-                    present.discard(stat)
-            if present != {field}:
-                continue
-            if c.get("group") or not inline:
-                groups = {
-                    str(card[k])
-                    for card in cards.values()
-                    for k in ("group", "reference_group")
-                    if card.get(k)
-                }
-                mentioned = {
-                    g
-                    for g in groups
-                    if re.search(
-                        r"(?<![A-Za-z\d])"
-                        + re.escape(g)
-                        + r"\s*(?:組|群)|(?:組別|組|"
-                        + re.escape(scope["group"])
-                        + r")\s*[=:：]?\s*"
-                        + re.escape(g)
-                        + r"(?![A-Za-z\d])",
-                        clean,
-                        re.I,
-                    )
-                }
-                expected_groups = {str(c["group"])} if c.get("group") else set()
-                if c.get("reference_group"):
-                    expected_groups.add(str(c["reference_group"]))
-                if mentioned != expected_groups:
-                    continue
-                if (
-                    not inline
-                    and not expected_groups
-                    and not re.search(
-                        r"全檔|全表|整體|整份|全資料集|全部(?:紀錄|記錄|資料)|whole dataset|all rows",
-                        clean,
-                        re.I,
-                    )
-                ):
-                    continue
-                if (
-                    scope.get("manuscript_protocol") == "paragraph-v3"
-                    and c.get("reference_group")
-                    and contrast_direction(clean, c) != "comparison_minus_reference"
-                ):
-                    continue
-            unit = c["unit"]
-            unit_pattern = r"(?:筆|列|個|例|人|份)" if unit == "筆" else re.escape(unit)
-            if unit == "筆" and scope.get("manuscript_protocol") == "paragraph-v3":
-                unit_pattern = r"(?:筆|列|條(?:紀錄|記錄)|rows?\b|records?\b)"
-            implicit = unit == "%" and item.get("implicit_percent")
-            if not implicit:
-                tail = TOKEN.sub("", raw[end:right]).translate(FOLD)
-                match = re.match(r"\s*" + unit_pattern, tail)
-                if not match:
-                    continue
-                if scope.get("manuscript_protocol") == "paragraph-v3" and re.match(
-                    r"\s*(?:[A-Za-z0-9µμ⁰¹²³⁴⁵⁶⁷⁸⁹₀-₉/%％／^⁄·×＊]|平方|立方)", tail[match.end() :]
-                ):
-                    continue
-            valid.append(key)
+        number = item.get("numeric", item["quote"])
+        tail = TOKEN.sub("", raw[end:right]).translate(FOLD)
+        failures = {
+            key: _card_failure(cards.get(key), number, clean, cards, scope, inline, tail, item)
+            for key in sorted(tags)
+        }
+        valid = [key for key, failure in failures.items() if failure is None]
         if len(valid) == 1:
             key = valid[0]
             tag = re.search(r"\[R" + re.escape(key) + r"\]", raw[end:right])
@@ -273,6 +323,21 @@ def numeric_links(raw, scope, cards, unchecked, *, selected_ids=None):
                         if k in cards
                     ],
                     "repair": "將數值、同一統計欄名、單位及組別和正確卡號放在同一短句；或只選欄位代碼以免重複。",
+                    **(
+                        _citation_feedback(
+                            [
+                                {"reference": "R" + key, "condition": "ambiguous_cards"}
+                                for key in valid
+                            ]
+                            if valid
+                            else [
+                                {"reference": "R" + key, **failure}
+                                for key, failure in failures.items()
+                            ]
+                        )
+                        if explain
+                        else {}
+                    ),
                 }
             )
     return problems, links
