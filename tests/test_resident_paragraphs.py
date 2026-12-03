@@ -465,6 +465,14 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
             with pytest.raises(ValueError, match="EXTERNAL_REVIEW_REQUIRED"):
                 call("review", turn, response=reply)
         result = call("review", turn, response=reply, semantic_review=verdict)
+        if turn == 0:
+            shadow = call("shadow_denominators", turn)
+            assert shadow["mode"] == "shadow" and shadow["turn"] == 0
+            assert shadow["author_sha256"] == result["author_source_sha256"]
+            assert shadow == call("shadow_denominators", turn)
+            assert call("review", turn, response=reply, semantic_review=verdict) == result
+            with pytest.raises(ValueError, match="SHADOW_REQUIRES_SEALED_REVIEW"):
+                call("shadow_denominators", 1)
         assert result["presentation"] == {k: v for k, v in model.items() if k != "prose"}
         if turn == 0:
             assert "EXTERNAL_SCIENTIFIC_REVIEW" in result["issues"]

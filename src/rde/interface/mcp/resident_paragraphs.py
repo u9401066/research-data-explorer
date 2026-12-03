@@ -1413,7 +1413,8 @@ def run_paragraphs(
         return write_once(folder / "open.json", result)["payload"]
     if op == "observe":
         return observe(project, entry, scope, anchor, folder, turn, response)
-    if op not in ("draft", "review", "assemble"):
+    shadow = op == "shadow_denominators"
+    if op not in ("draft", "review", "assemble") and not (shadow and modern and not response):
         raise ValueError("UNKNOWN_OPERATION")
     missing = remaining(folder)
     if missing:
@@ -1434,6 +1435,32 @@ def run_paragraphs(
     if turn not in range(len(TASKS)) or attempt not in range(1, max_attempts + 1):
         raise ValueError("INVALID_PARAGRAPH")
     path = paragraph_path(folder, turn, attempt)
+    if shadow:
+        from rde.interface.mcp.resident_denominators import audit_denominator_roles
+
+        if not path.exists():
+            raise ValueError("SHADOW_REQUIRES_SEALED_REVIEW")
+        record = read_sealed(path)["payload"]
+        if record["cards_sha256"] != digest(cards) or record["author_source_sha256"] != raw_hash(
+            record["author_source"]
+        ):
+            raise ValueError("SHADOW_REVIEW_BINDING_CHANGED")
+        facts = [
+            {
+                **{k: c[k] for k in ("value", "artifact_id", "sha256", "pointer")},
+                "action": c["label"].split("/", 1)[0],
+                "field": c["statistic"],
+                "group": c.get("group"),
+            }
+            for c in cards.values()
+        ]
+        return {
+            "source": scope["source"],
+            "turn": turn,
+            "attempt": attempt,
+            "response_sha256": record["response_sha256"],
+            **audit_denominator_roles(record["author_source"], facts),
+        }
     prompt_path = folder / f"draft-{turn:02}-{attempt}.json"
     if op == "draft" and prompt_path.exists():
         return read_sealed(prompt_path)["payload"]

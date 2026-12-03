@@ -702,6 +702,10 @@
       "sha256": "46dfc1a6bef91faf3fdd62f126886f93260c2c0133095141aaf1b1c4790161d6"
     },
     {
+      "path": "src/rde/interface/mcp/resident_denominators.py",
+      "sha256": "d8d89bfc815e9669ece77e8c57f71f30a0dc35a1401e2eaaaa4be36c52db7878"
+    },
+    {
       "path": "src/rde/interface/mcp/resident_dictionary.py",
       "sha256": "d453209ea76c73a425a322b350211a3634f3fdf8fe4c4aa9195fbdf8610e1bd3"
     },
@@ -711,7 +715,7 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "89f273e8bb0ea2a27935429f7ec502d9fec19d9aa58ae0ffbb9e1cb5eab330fa"
+      "sha256": "8784b1ae9f523931f190122d4a899234b0ed4f5bf334d694f98a728d8cb1e53a"
     },
     {
       "path": "src/rde/interface/mcp/resident_protocol_v3.py",
@@ -863,7 +867,7 @@
     },
     {
       "path": "src/rde/interface/mcp/tools/protocol_tools.py",
-      "sha256": "2ab1337ceaf1e7d03515d9490881d9ced302c7a7324f00f761e6e886b7092455"
+      "sha256": "4da9d6b0d3a5fe688dc3fd6dd3fa5478eac578fec903c966d73e449d4cb1b040"
     },
     {
       "path": "src/rde/interface/mcp/tools/publication_tools.py",
@@ -10864,5 +10868,5 @@
       ]
     }
   ],
-  "catalog_sha256": "1e3ad2fa1b9eee13d944aacaaaeb3d408942c175e168ab5a331868bb0fe709a2"
+  "catalog_sha256": "fd87815a18a2486e55172648b3cad38ebd0a7d51fffa1660a6518f0635a256e1"
 }

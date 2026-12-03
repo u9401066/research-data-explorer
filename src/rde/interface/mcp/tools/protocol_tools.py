@@ -69,7 +69,11 @@ def register_protocol_tools(server: Any) -> None:
         to the author's response, composed prose and source. The host may require
         this with scope.semantic_review="required". Open declares the cap and
         action schemas. Successful assembly still
-        requires independent scientific review. Omit the protocol for legacy drafts.
+        requires independent scientific review. With paragraph-v3, a reader can
+        opt into shadow_denominators after an existing sealed review by supplying
+        its turn and attempt. It reports sentence spans and evidence locators only
+        for exploratory auditing and leaves the editorial decision intact.
+        Omit the protocol for legacy drafts.
         """
         from rde.interface.mcp.resident import run
         from rde.interface.mcp.tools._shared import (
