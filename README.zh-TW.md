@@ -90,6 +90,8 @@ RDE 是給非資料科學家使用的 agent harness，不是只產生漂亮摘�
 
 ## MCP + Harness 設計
 
+0.7.7 實驗候選版逐動作定位抽樣限制的謂詞、受詞與原文。若作者宣稱樣本具有母群代表性，仍需提出適切的抽樣依據。
+
 0.7.6 實驗候選版會把具名分組欄位、組碼清單及宣告的組數連回原始分組觀測。每次審稿留下作者原句、字元位置及來源雜湊。同段的平均值、百分比等數字仍須個別引用。
 
 0.7.5 實驗候選版的 `resident_exploration` 可讓駐站模型自行撰寫、修訂二十個研究段落。逐句修訂依保留內容計算句數，防止刪去最後兩句之一；句數不足時由作者在指定句位補寫。審稿會將單一欄位代碼前具名的統計量與原生欄位比對。六項原生探索保留實際運算結果，數值引用退件時，模型可查閱各候選卡未通過的條件。成稿另附讀者證據索引，可查核數值、單位、欄位、原生定位與雜湊。Workbench 封存模型對話及獨立科學評閱結果。[段落組稿契約](docs/analysis-catalog.md#resident-descriptive-manuscripts) · [逐動作評閱與原稿](https://github.com/u9401066/research-workbench/tree/work/bonsai-reviewed-research-20261126/studies/2026-11-26-medical-exploration/resident)

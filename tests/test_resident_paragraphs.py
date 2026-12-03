@@ -341,6 +341,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
                         "statistic_label_version",
                         "sentence_recovery_version",
                         "group_partition_version",
+                        "population_limit_version",
                     }
                 }
             return write(path, payload)
@@ -353,6 +354,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
     assert opened.get("citation_condition_version") == (None if previously_opened else 1)
     assert opened.get("statistic_label_version") == (None if previously_opened else 1)
+    assert opened.get("population_limit_version") == (None if previously_opened else 1)
     assert opened.get("group_partition_version") == (None if previously_opened else 1)
     assert opened.get("sentence_recovery_version") == (None if previously_opened else 1)
     assert opened["edit_boundary_version"] == 1
@@ -486,6 +488,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
         assert draft["authored_evidence_version"] == 1
         assert draft.get("citation_condition_version") == (None if previously_opened else 1)
         assert draft.get("statistic_label_version") == (None if previously_opened else 1)
+        assert draft.get("population_limit_version") == (None if previously_opened else 1)
         assert draft.get("group_partition_version") == (None if previously_opened else 1)
         assert draft["quoted_group_level_version"] == 1
         assert draft["source_identifier_version"] == 1

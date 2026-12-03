@@ -83,7 +83,10 @@ def declaration_hash(value):
     ).hexdigest()
 
 
-PARTITION_RULES = "src/rde/interface/mcp/resident_partition_grammar.json"
+REVIEW_RULES = {
+    "src/rde/interface/mcp/resident_partition_grammar.json",
+    "src/rde/interface/mcp/resident_limit_grammar.json",
+}
 
 
 def source_path(reference):
@@ -91,7 +94,7 @@ def source_path(reference):
     if (
         not isinstance(reference, str)
         or not reference.startswith("src/rde/")
-        or (not reference.endswith(".py") and reference != PARTITION_RULES)
+        or (not reference.endswith(".py") and reference not in REVIEW_RULES)
         or ".." in Path(reference).parts
     ):
         raise ValueError("Invalid analysis catalog source reference")
@@ -127,8 +130,7 @@ def source_hash(reference):
 
 def source_inventory():
     sources = ["src/" + path.relative_to(SOURCE_ROOT).as_posix() for path in (SOURCE_ROOT / "rde").rglob("*.py")]
-    if source_path(PARTITION_RULES).is_file():
-        sources.append(PARTITION_RULES)
+    sources.extend(path for path in REVIEW_RULES if source_path(path).is_file())
     return sorted(sources)
 
 

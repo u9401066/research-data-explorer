@@ -4,6 +4,10 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.7] - experimental candidate
+
+- Bind an explicit limitation to its own predicate, population target and author text. Independent statements and double negatives remain eligible for scientific rejection. Existing studies retain their original judgments.
+
 ## [0.7.6] - experimental candidate
 
 - Verify a counted partition against the original group-estimates array. Each author action records the code and count spans, source pointer and hashes. Conflicting labels and counts trigger a targeted revision. Studies already opened keep their registered review protocol.

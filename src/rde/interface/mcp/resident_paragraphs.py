@@ -10,6 +10,7 @@ from rde.infrastructure.adapters.dataframe_lineage import dataset_version
 from rde.interface.mcp.action_review import artifact_json, digest, pointer, review
 from rde.interface.mcp import resident_protocol_v3 as v3
 from rde.interface.mcp.resident_claim_context import relation_diagnostics
+from rde.interface.mcp.resident_limits import population_limitations
 from rde.interface.mcp.resident_numbers import (
     FOLD,
     declared_identifier_spans,
@@ -220,7 +221,7 @@ def safe_grouping(frame, scope):
             raise ValueError("IDENTIFIER_GROUP_NOT_ALLOWED")
 
 
-def scientific_issues(text, scope):
+def scientific_issues(text, scope, *, limitations=()):
     """Check affirmative, local assertions; negation of one design does not license another."""
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
     rules = (
@@ -258,25 +259,35 @@ def scientific_issues(text, scope):
                 yield m
 
     approved = scope["source_note"] + " " + scope["population"]
-    out = relation_diagnostics(text, scope) if modern else []
+    out = relation_diagnostics(text, scope, limitations=limitations) if modern else []
     for issue, pattern in rules:
         if issue == "UNDOCUMENTED_STUDY_DESIGN" and next(hits(approved, pattern), None):
             continue
         for match in hits(text, pattern):
+            if any(
+                row["polarity"] == "disclaimed" and (
+                    (issue == "UNDOCUMENTED_STUDY_DESIGN" and row["target_start"] <= match.start()
+                     and match.end() <= row["target_end"]) or
+                    (issue == "INFERENCE_OUTSIDE_DESCRIPTIVE_SCOPE" and row["predicate_end"] <= match.start()
+                     and match.end() < row["end"] and text[match.end()] == "性"
+                     and re.fullmatch(r"統計(?:學)?(?:上)?顯著", match.group()))
+                ) for row in limitations
+            ):
+                continue
             out.append(
                 {"issue": issue, "start": match.start(), "end": match.end(), "quote": match.group()}
             )
     return out
 
 
-def rationale_issues(choice, scope, observed, previous):
+def rationale_issues(choice, scope, observed, previous, *, limitations=None):
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
     issues = []
     for key in ("reason", "unresolved_question") if modern else ("reason",):
         text = choice.get(key)
         if not text:
             continue
-        diagnostics = scientific_issues(text, scope) + action_reason(
+        diagnostics = scientific_issues(text, scope, limitations=(limitations or {}).get(key, ())) + action_reason(
             choice["action"], text, observed, scoped_relations=modern
         )
         if modern:
@@ -321,6 +332,13 @@ def observe(project, entry, scope, anchor, folder, turn, response):
         return {k: v for block in per_action.values() for k, v in block.items()}
 
     prior_cards = previous_cards()
+    limitations = None
+    opened = folder / "open.json"
+    if modern and opened.is_file() and read_sealed(opened)["payload"].get("population_limit_version") == 1:
+        limitations = {
+            key: population_limitations(choice[key]) for key in ("reason", "unresolved_question")
+            if isinstance(choice, dict) and isinstance(choice.get(key), str)
+        }
     issue, observation, errors = None, None, []
     if (
         action not in PARAGRAPH_ACTIONS
@@ -342,6 +360,7 @@ def observe(project, entry, scope, anchor, folder, turn, response):
             if (folder / f"{k}.json").exists()
         },
         prior_cards,
+        limitations=limitations,
     ):
         issue = errors[0]["issue"]
     else:
@@ -371,6 +390,7 @@ def observe(project, entry, scope, anchor, folder, turn, response):
         "issues": list(dict.fromkeys(d["issue"] for d in errors)) or ([issue] if issue else []),
         "diagnostics": errors,
         "observation": observation,
+        **({"population_limit_version": 1, "population_limit_checks": limitations} if limitations is not None else {}),
         **next_action(scope, remaining(folder), observation, previous_cards()),
         **feedback(
             "repair" if issue else "accept",
@@ -809,6 +829,7 @@ def check_paragraph(
     citation_condition_feedback=False,
     statistic_labels=False,
     group_partitions=False,
+    population_limits=False,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -914,7 +935,8 @@ def check_paragraph(
         problem("REVIEW_SIZE_LIMIT")
     if repeated := repetition_diagnostic(raw, prior):
         diagnostics.append(repeated)
-    diagnostics.extend(scientific_issues(raw, scope))
+    limitations = population_limitations(raw) if population_limits else []
+    diagnostics.extend(scientific_issues(raw, scope, limitations=limitations))
     dictionary_checks, dictionary_issues = dictionary_claims(raw, scope) if modern else ([], [])
     diagnostics.extend(dictionary_issues)
     group_spans = quoted_level_spans(raw, scope["group"], approved_group_levels or [])
@@ -1132,6 +1154,7 @@ def check_paragraph(
                 else {}
             ),
             "numeric_links": linked,
+            **({"population_limit_checks": limitations} if population_limits else {}),
             **({"group_partition_checks": partition_checks} if group_partitions else {}),
             **({"declared_identifiers": identifiers} if identifier_scope is not None else {}),
             **({"quoted_group_labels": group_spans} if approved_group_levels is not None else {}),
@@ -1225,7 +1248,7 @@ def assemble(scope, cards, folder):
                     attachments_sha256=record["attachments_sha256"],
                     semantic_review=record.get("semantic_review"),
                 )
-                for key in ("native_number_checks", "dictionary_checks", "group_partition_checks"):
+                for key in ("native_number_checks", "dictionary_checks", "group_partition_checks", "population_limit_checks"):
                     if key in record["result"]:
                         records[-1][key] = record["result"][key]
         authorship.append({"title": chapter["title"], "paragraphs": records})
@@ -1306,6 +1329,8 @@ def paragraph_v3(
             result["source_identifier_version"] = 1
         if opened.get("quoted_group_level_version") == 1:
             result["quoted_group_level_version"] = 1
+        if opened.get("population_limit_version") == 1:
+            result["population_limit_version"] = 1
         if opened.get("group_partition_version") == 1:
             result["group_partition_version"] = 1
         if opened.get("statistic_label_version") == 1:
@@ -1546,6 +1571,7 @@ def paragraph_v3(
         citation_condition_feedback=draft.get("citation_condition_version") == 1,
         statistic_labels=draft.get("statistic_label_version") == 1,
         group_partitions=draft.get("group_partition_version") == 1,
+        population_limits=draft.get("population_limit_version") == 1,
         identifier_scope=draft["source_scope"]
         if draft.get("source_identifier_version") == 1
         else None,
@@ -1607,6 +1633,7 @@ def run_paragraphs(
                     "citation_condition_version": 1,
                     "statistic_label_version": 1,
                     "group_partition_version": 1,
+                    "population_limit_version": 1,
                     "quoted_group_level_version": 1,
                     "source_identifier_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,

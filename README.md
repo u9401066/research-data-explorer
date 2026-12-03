@@ -146,6 +146,8 @@ The runtime control layers are:
 
 ## MCP Tool Surface
 
+The 0.7.7 experimental candidate records the original predicate and target of explicit sampling limitations on each exploration and author action. Claims of representativeness still require an appropriate sampling basis.
+
 In the 0.7.6 experimental candidate, counted partitions of the approved grouping variable link to the original group estimates. The review saves codepoint offsets for the authored codes and the count. Separate measurements still require their own evidence.
 
 In the 0.7.5 experimental candidate, `resident_exploration` can review a resident-authored manuscript one paragraph at a time. A targeted edit preserves two written sentences or gives the author one slot to restore the missing sentence count. Six source-bound observations provide the aggregate statistics. An explicitly named statistic next to a scalar placeholder is checked against its native field before acceptance. A failed numeric citation identifies its first unmet condition for each candidate card. A companion index locates native values, units and artifact revisions. Workbench hosts the model and archives its actions and independent scientific reviews. [Manuscript protocol](docs/analysis-catalog.md#resident-descriptive-manuscripts) · [Archived resident studies](https://github.com/u9401066/research-workbench/tree/work/bonsai-reviewed-research-20261126/studies/2026-11-26-medical-exploration/resident)

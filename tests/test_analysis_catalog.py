@@ -284,7 +284,7 @@ def test_runtime_verifies_installed_wheel_layout_and_invalidates_cached_source_h
     assert catalog.load_catalog()["catalog_sha256"] == original["catalog_sha256"]
 
 
-@pytest.mark.parametrize("change", ["new", "removed", "generator", "partition_rules"])
+@pytest.mark.parametrize("change", ["new", "removed", "generator", "partition_rules", "limit_rules"])
 def test_runtime_detects_inventory_and_generator_drift(tmp_path, monkeypatch, change):
     installed = copy_package(tmp_path, monkeypatch)
     catalog.load_catalog()
@@ -292,8 +292,9 @@ def test_runtime_detects_inventory_and_generator_drift(tmp_path, monkeypatch, ch
         (installed / "rde/unregistered_capability.py").write_text(
             "# undeclared new implementation\n"
         )
-    elif change == "partition_rules":
-        path = installed / "rde/interface/mcp/resident_partition_grammar.json"
+    elif change in {"partition_rules", "limit_rules"}:
+        rule = "partition" if change == "partition_rules" else "limit"
+        path = installed / f"rde/interface/mcp/resident_{rule}_grammar.json"
         path.write_bytes(path.read_bytes() + b" ")
     elif change == "removed":
         (installed / "rde/interface/mcp/contracts.py").unlink()

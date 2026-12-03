@@ -2,30 +2,14 @@
 
 import re
 
-# One-to-one character normalization keeps offsets in the author's original UTF-8 text.
-NORMALIZE = str.maketrans(
-    "样体组间处疗药剂响预导误会评释断仅从为显据应无严随对认义结获够产证区总数论还线变临床归纳额标",
-    "樣體組間處療藥劑響預導誤會評釋斷僅從為顯據應無嚴隨對認義結獲夠產證區總數論還線變臨床歸納額標",
-)
+from rde.interface.mcp.resident_limits import NORMALIZE, POPULATION_TARGET, clauses
+
 ACTOR = r"(?:治療|干預|介入|用藥|藥物|分派|處置|暴露|方案|分組|組別|組間差(?:異|距)|treatment|intervention|exposure|allocation)"
 TARGET = r"(?:基線|起始|初始|介入前|入組時|原有狀態|健康狀態|治療反應|疾病結局|臨床反應|症狀|生存|病程|療效|死亡風險|baseline|pretreatment|clinical outcome|response to treatment)"
 PREDICATE = r"(?:導致|造成|引起|致使|改變|影響|效應|作用|effect|impact|caus(?:e|ed|al))"
 META = r"(?:誤解|誤讀|誤判|閱讀|解讀|詮釋|文字表述|理解|估算精度|估計精確|標準誤|分母(?:大小)?|可用筆數|選法|量綱|查驗)"
 NEG = r"無法|不能|不可|不(?:能據此|應|表示|意味|代表|等同|足以|足|支持|宜|是)|無從|沒有(?:證據|資料)|未(?:能|證實|檢驗|提供)|並非|不是|避免|防止|勿(?:將|把)|難以|不能排除|cannot|does not|without evidence"
 FUTURE = r"若(?:要|想|需|欲)|如(?:要|需|欲)|若將來|日後若|未來(?:需|可|應)|有待|另(?:需|須|待|行)|需要另|需額外"
-BOUNDARY = r"[。！？!?；;，,\n]|然而|但是|反而|而是|不過|卻|但"
-POPULATION = r"(?:母體|母群(?:體)?|總體|人群)"
-
-
-def clauses(text):
-    normalized = text.translate(NORMALIZE)
-    start = 0
-    for b in re.finditer(BOUNDARY, normalized):
-        if start < b.start():
-            yield start, b.start(), normalized[start : b.start()]
-        start = b.end()
-    if start < len(text):
-        yield start, len(text), normalized[start:]
 
 
 def qualified_relation(clause, start, end):
@@ -42,7 +26,7 @@ def qualified_relation(clause, start, end):
     )
 
 
-def relation_diagnostics(text, scope):
+def relation_diagnostics(text, scope, *, limitations=()):
     target = TARGET
     if scope.get("measure"):
         target = "(?:" + TARGET + "|" + re.escape(scope["measure"].translate(NORMALIZE)) + ")"
@@ -120,11 +104,15 @@ def relation_diagnostics(text, scope):
                 continue
             break
         population = re.search(
-            rf"(?:抽樣(?:的)?代表(?:性|程度|可能)|樣本(?:的|是否|能否|具有|具備|具|可)?代表(?:性|的?可能(?:性)?|程度|能力|(?:外部)?{POPULATION})|(?:代表(?:外部)?{POPULATION}|{POPULATION}(?:的)?代表性)|population representativeness|representative of)",
+            POPULATION_TARGET,
             clause,
             re.I,
         )
         if population:
+            matched_limit = next((x for x in limitations if x["start"] == first and x["end"] == last), None)
+            if matched_limit and matched_limit["polarity"] == "disclaimed":
+                continue
+            double_negative = bool(matched_limit and matched_limit["polarity"] == "double_negative")
             evaluating = re.search(
                 r"評估|推(?:估|定|斷)|判(?:斷|定)|可判|檢驗|證(?:明|實)|確認|量化|反映|保證|看出|詮釋|代表(?:性|程度).{0,3}(?:充分|足夠)|具有|infer|establish",
                 clause,
@@ -135,8 +123,8 @@ def relation_diagnostics(text, scope):
             )
             if (
                 evaluating
-                and not uncertainty
-                and not qualified_relation(clause, population.start(), population.end())
+                and (double_negative or (not uncertainty
+                     and not qualified_relation(clause, population.start(), population.end())))
             ):
                 findings.append(
                     {

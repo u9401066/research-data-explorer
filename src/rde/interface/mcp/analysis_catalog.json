@@ -663,7 +663,7 @@
     },
     {
       "path": "src/rde/interface/mcp/analysis_catalog.py",
-      "sha256": "a2422f4e424e5d18c36ac148b824a1b1480b3b1849597bf959ed7d1dd4995e9e"
+      "sha256": "aac17d9fa790c7ea145582d60a81a922840e24f52a4acfe8cd97920b316ff52d"
     },
     {
       "path": "src/rde/interface/mcp/canvas.py",
@@ -699,11 +699,19 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_claim_context.py",
-      "sha256": "46dfc1a6bef91faf3fdd62f126886f93260c2c0133095141aaf1b1c4790161d6"
+      "sha256": "baac60fb8ea472343c229f26db7bd833ace366453d6943c5c84238d75e2ca982"
     },
     {
       "path": "src/rde/interface/mcp/resident_dictionary.py",
       "sha256": "d453209ea76c73a425a322b350211a3634f3fdf8fe4c4aa9195fbdf8610e1bd3"
+    },
+    {
+      "path": "src/rde/interface/mcp/resident_limit_grammar.json",
+      "sha256": "cf30bf6eec0ecce1b22ec2181082d1d615e720257a2ba61bdfb612a7697eadf0"
+    },
+    {
+      "path": "src/rde/interface/mcp/resident_limits.py",
+      "sha256": "44aa0e0172351f234e126e0bd47546378a6fb1a0d13f392f055072f16faeab62"
     },
     {
       "path": "src/rde/interface/mcp/resident_numbers.py",
@@ -711,7 +719,7 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "d60725e180b48d3009a07320536a86b08571ca72c3621fa0ec6d47c8df13605a"
+      "sha256": "2759b1c0b22e9a12694914c395f5728020a9a7b03dc15796a79ea9d1b293507d"
     },
     {
       "path": "src/rde/interface/mcp/resident_partition_grammar.json",
@@ -10872,5 +10880,5 @@
       ]
     }
   ],
-  "catalog_sha256": "9550ac2755318a120ca4b138e78f32678f433ce37d06c1784224bf12b86e0a16"
+  "catalog_sha256": "9f59b96e02f51c895d5712ab04e494068419e9ccd9deede5f73a3d4e47bdcd7a"
 }
