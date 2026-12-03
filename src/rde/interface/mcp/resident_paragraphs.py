@@ -804,6 +804,7 @@ def check_paragraph(
     approved_group_levels=None,
     identifier_scope=None,
     revision_length_feedback=False,
+    sentence_recovery=False,
     citation_condition_feedback=False,
     statistic_labels=False,
 ):
@@ -869,7 +870,12 @@ def check_paragraph(
                 sentence=index,
                 quote=sentence,
                 observed=len(written),
-                repair="本段只回答當前任務，用二至四句區分已知資料、本段可支持的解讀及必要限制。精簡重複語句，必要時刪除此句。",
+                repair="本段只回答當前任務，用二至四句區分已知資料、本段可支持的解讀及必要限制。"
+                + (
+                    ""
+                    if sentence_recovery and len(written) < 2
+                    else "精簡重複語句，必要時刪除此句。"
+                ),
             )
         if presentation is not None:
             for m in re.finditer(r"\{\{(R\d+\.\d+)\}\}|\[(R\d+\.\d+)\]", raw):
@@ -1282,8 +1288,12 @@ def paragraph_v3(
                 previous,
                 evidence=evidence,
                 length_attempt=attempt if result.get("revision_length_version") == 1 else None,
+                sentence_recovery=opened.get("sentence_recovery_version") == 1,
             )
         )
+        limits = target.get("sentence_limits") if target else None
+        if opened.get("sentence_recovery_version") == 1:
+            result["sentence_recovery_version"] = 1
         require_boundary = False
         if target and opened.get("edit_boundary_version") == 1:
             result["edit_boundary_version"] = 1
@@ -1296,6 +1306,7 @@ def paragraph_v3(
             kind == "table",
             None if fresh else target["sentence"],
             require_boundary=require_boundary,
+            limits=limits,
         )
         role = (
             "交代資料和問題。",
@@ -1377,11 +1388,26 @@ def paragraph_v3(
                 repair_target=target,
                 base_presentation=previous["presentation"],
             )
+            if not limits:
+                instruction = (
+                    "\n現在只修指定的一句，不要另寫 prose 或整段。edits 清單只准一項，sentence 必須等於指定索引，text 填一句替換文字（刪句可給空字串）。"
+                    "text 至多 120 字元，僅取代指定的一句；保留的前後句無需再寫，刪句可填空字串。"
+                    "其餘句子原封保留。重新明確指定本段四個證據選項。"
+                )
+            else:
+                instruction = "現在只修指定的一句，不要另寫 prose 或整段。edits 清單只准一項，sentence 必須等於指定索引。"
+                if limits["minimum"] == 2:
+                    instruction += "在這個句位自行寫兩個有內容的句子，每句以 。！？!? 之一結尾。兩句合計最多 230 個字元。"
+                elif limits["minimum"] == 1:
+                    instruction += "在這個句位保留一個有內容的句子，最多 120 個字元。"
+                else:
+                    instruction += "text 可填一句替換文字，至多 120 字元；刪除此句可填空字串。"
+                instruction = (
+                    "\n" + instruction + "其餘句子原封保留。重新明確指定本段四個證據選項。"
+                )
             prompt += (
-                "\n現在只修指定的一句，不要另寫 prose 或整段。edits 清單只准一項，sentence 必須等於指定索引，text 填一句替換文字（刪句可給空字串）。"
-                "text 至多 120 字元，僅取代指定的一句；保留的前後句無需再寫，刪句可填空字串。"
-                "其餘句子原封保留。重新明確指定本段四個證據選項。"
-                "\n被退回的語句及修訂方向："
+                instruction
+                + "\n被退回的語句及修訂方向："
                 + json.dumps(target, ensure_ascii=False)
                 + "\n完整基稿："
                 + json.dumps(result["sentences"], ensure_ascii=False)
@@ -1389,7 +1415,10 @@ def paragraph_v3(
                 + json.dumps(result["base_presentation"], ensure_ascii=False)
             )
             if require_boundary:
-                prompt += "\n後面還有另一句。請精簡替換文字並以 。！？!? 其中一個字元結尾，或以空字串刪除這句。"
+                if limits and limits["minimum"]:
+                    prompt += "\n後面還有另一句。替換文字以 。！？!? 其中一個字元結尾。"
+                else:
+                    prompt += "\n後面還有另一句。請精簡替換文字並以 。！？!? 其中一個字元結尾，或以空字串刪除這句。"
         if previous and (effect := previous["result"].get("revision_effect")):
             result["previous_revision_effect"] = effect
             if effect["matching_failed_attempt"] is not None:
@@ -1454,7 +1483,20 @@ def paragraph_v3(
         if issue == "INVALID_SENTENCE_BOUNDARY":
             diagnostic.update(
                 sentence=draft["repair_target"]["sentence"],
-                repair="替換文字會與下一句相連。請縮短並以句末標點結尾，或以空字串刪除此句。",
+                repair=(
+                    "替換文字會與下一句相連。請以指定句末標點結尾。"
+                    if draft["repair_target"].get("sentence_limits", {}).get("minimum")
+                    else "替換文字會與下一句相連。請縮短並以句末標點結尾，或以空字串刪除此句。"
+                ),
+            )
+        if issue == "INVALID_SENTENCE_COUNT_EDIT":
+            target = draft["repair_target"]
+            limits = target["sentence_limits"]
+            diagnostic.update(
+                sentence=target["sentence"],
+                quote=target["previous_text"],
+                sentence_limits=limits,
+                repair=f"原稿已保留。其餘句位有 {limits['retained_written']} 句。請在指定句位寫 {limits['minimum']} 至 {limits['maximum']} 句有內容的文字，每句以句末標點結尾。",
             )
         extra.insert(0, diagnostic)
     record = check_paragraph(
@@ -1467,6 +1509,7 @@ def paragraph_v3(
         presentation=presentation,
         extra_diagnostics=extra,
         revision_length_feedback=draft.get("revision_length_version") == 1,
+        sentence_recovery=draft.get("sentence_recovery_version") == 1,
         citation_condition_feedback=draft.get("citation_condition_version") == 1,
         statistic_labels=draft.get("statistic_label_version") == 1,
         identifier_scope=draft["source_scope"]
@@ -1525,6 +1568,7 @@ def run_paragraphs(
                 {
                     "first_pass_attempts": 3,
                     "edit_boundary_version": 1,
+                    "sentence_recovery_version": 1,
                     "revision_length_version": 1,
                     "citation_condition_version": 1,
                     "statistic_label_version": 1,

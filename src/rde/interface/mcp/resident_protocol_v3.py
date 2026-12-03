@@ -49,7 +49,23 @@ def empty_presentation():
     return {"evidence_ids": [], "group_table": False, "source_ids": [], "link_source": False}
 
 
-def presentation_schema(evidence, sources, table, target=None, *, require_boundary=False):
+def sentence_edit_limits(sentences, target):
+    """Derive replacement limits from the exact slices preserved outside the edit."""
+    written = [i for i, part in enumerate(sentences) if re.search(r"\w", part)]
+    retained = len(written) - int(target in written)
+    minimum = max(0, 2 - retained)
+    return {
+        "base_written": len(written),
+        "retained_written": retained,
+        "minimum": minimum,
+        "maximum": max(1, minimum),
+        "max_codepoints": MAX_PROSE_LENGTH if minimum == 2 else MAX_REPLACEMENT_LENGTH,
+    }
+
+
+def presentation_schema(
+    evidence, sources, table, target=None, *, require_boundary=False, limits=None
+):
     def ids(keys, maximum):
         return {
             "type": "array",
@@ -71,6 +87,20 @@ def presentation_schema(evidence, sources, table, target=None, *, require_bounda
             "maxLength": MAX_PROSE_LENGTH,
         }
     else:
+        text = {
+            "type": "string",
+            "maxLength": limits["max_codepoints"] if limits else MAX_REPLACEMENT_LENGTH,
+        }
+        if limits and limits["minimum"] == 2:
+            text.update(minLength=4, pattern=r"^([^。！？!?\r\n]+[。！？!?]){2}$")
+        elif require_boundary:
+            text["pattern"] = (
+                r"^[^。！？!?\r\n]+[。！？!?]$"
+                if limits and limits["minimum"]
+                else r"^([^。！？!?\r\n]*[。！？!?])?$"
+            )
+        if limits and limits["minimum"] == 1:
+            text["minLength"] = 2 if require_boundary else 1
         props["edits"] = {
             "type": "array",
             "minItems": 1,
@@ -79,15 +109,7 @@ def presentation_schema(evidence, sources, table, target=None, *, require_bounda
                 "type": "object",
                 "properties": {
                     "sentence": {"type": "integer", "const": target},
-                    "text": {
-                        "type": "string",
-                        "maxLength": MAX_REPLACEMENT_LENGTH,
-                        **(
-                            {"pattern": r"^([^。！？!?\r\n]*[。！？!?])?$"}
-                            if require_boundary
-                            else {}
-                        ),
-                    },
+                    "text": text,
                 },
                 "required": ["sentence", "text"],
                 "additionalProperties": False,
@@ -149,16 +171,29 @@ def parse_author(raw, draft):
         or len(e["text"]) > 5000
     ):
         raise ValueError("INVALID_TARGETED_EDIT")
-    if draft.get("editorial_basis_version") == 1:
-        replacement = e["text"]
-        if (
-            len(replacement) > MAX_REPLACEMENT_LENGTH
-            or "\n" in replacement
-            or "\r" in replacement
-            or len(sentence_slices(replacement.rstrip('」』）”’" \t'))) > 1
-        ):
-            raise ValueError("INVALID_TARGETED_EDIT")
     parts = draft["sentences"].copy()
+    replacement = e["text"]
+    if draft.get("editorial_basis_version") == 1:
+        limits = (
+            sentence_edit_limits(parts, t) if draft.get("sentence_recovery_version") == 1 else None
+        )
+        if limits and (
+            parts != sentence_slices("".join(parts))
+            or draft["repair_target"].get("sentence_limits") != limits
+        ):
+            raise ValueError("INVALID_REPAIR_CONTRACT")
+        cap = limits["max_codepoints"] if limits else MAX_REPLACEMENT_LENGTH
+        chunks = sentence_slices(replacement.rstrip('」』）”’" \t'))
+        if len(replacement) > cap or "\n" in replacement or "\r" in replacement:
+            raise ValueError("INVALID_TARGETED_EDIT")
+        if len(chunks) > (limits["maximum"] if limits else 1):
+            raise ValueError("INVALID_TARGETED_EDIT")
+        if limits:
+            written = sum(bool(re.search(r"\w", part)) for part in chunks)
+            if written < limits["minimum"] or (
+                limits["minimum"] == 2 and not replacement.endswith(tuple("。！？!?"))
+            ):
+                raise ValueError("INVALID_SENTENCE_COUNT_EDIT")
     if draft.get("edit_boundary_version") == 1 and t < len(parts) - 1:
         replacement = e["text"]
         if replacement and replacement[-1] not in "。！？!?":
@@ -624,8 +659,8 @@ def prose_measurements(text):
     }
 
 
-def length_target(previous, sentences, default, fixed, attempt):
-    """Budget the existing single-sentence operation. Whole prose is allowed on attempts 1 and 4."""
+def length_target(previous, sentences, default, fixed, attempt, *, sentence_recovery=False):
+    """Budget the selected sentence slot. Whole prose is allowed on attempts 1 and 4."""
     measured = prose_measurements(previous["author_source"])
     written = [j for j, s in enumerate(sentences) if re.search(r"\w", s)]
     # Try the original slot first. A scientific finding with a locator keeps its slot.
@@ -642,13 +677,21 @@ def length_target(previous, sentences, default, fixed, attempt):
         )
         offset += len(sentence)
 
+    def bounds(i):
+        return sentence_edit_limits(sentences, i) if sentence_recovery else None
+
     def capacity(i):
+        limits = bounds(i)
+        cap = limits["max_codepoints"] if limits else MAX_REPLACEMENT_LENGTH
         kept = measured["codepoints"] - len(sentences[i])
         low = max(0, MIN_PROSE_LENGTH - kept)
-        high = min(MAX_REPLACEMENT_LENGTH, MAX_PROSE_LENGTH - kept)
+        high = min(cap, MAX_PROSE_LENGTH - kept)
         # Removing one of the last two written sentences would violate the sentence gate.
         punctuation = int(i < len(sentences) - 1)
-        if i in written and len(written) <= 2:
+        if limits and limits["minimum"] == 2:
+            punctuation = 2
+            low = max(low, 4)
+        elif i in written and len(written) <= 2 or limits and limits["minimum"]:
             low = max(low, 1 + punctuation)
         removed = slots[i]
         fixed_han = measured["han"] - removed.total()
@@ -666,11 +709,13 @@ def length_target(previous, sentences, default, fixed, attempt):
         i = min(indices, key=lambda j: sizes[j][3] - sizes[j][2])
     kept, low, high, combined_low, need_han, need_distinct = sizes[i]
     feasible = low <= high
+    limits = bounds(i)
+    cap = limits["max_codepoints"] if limits else MAX_REPLACEMENT_LENGTH
     budget = {
         **measured,
         "retained_codepoints": kept,
         "old_sentence_codepoints": len(sentences[i]),
-        "replacement_cap": MAX_REPLACEMENT_LENGTH,
+        "replacement_cap": cap,
         "one_edit_length_feasible": feasible,
         "han_and_length_capacity": combined_low <= high,
         "needed_han_in_replacement": need_han,
@@ -693,7 +738,9 @@ def length_target(previous, sentences, default, fixed, attempt):
         # substantive character when this slot is required to retain two sentences.
         nonfinal = i < len(sentences) - 1
         shortest += int(shortest > 0 and nonfinal)
-        max_step = min(MAX_REPLACEMENT_LENGTH, len(sentences[i]) - 1)
+        if limits and limits["minimum"]:
+            shortest = 4 if limits["minimum"] == 2 else 1 + int(nonfinal)
+        max_step = min(cap, len(sentences[i]) - 1)
         budget["minimum_remaining_excess"] = max(0, kept + shortest - MAX_PROSE_LENGTH)
         if shortest <= max_step:
             budget.update(min_step=shortest, max_step=max_step)
@@ -738,7 +785,7 @@ def citation_revisions(diagnostics, sentence=None):
     return result
 
 
-def target_sentence(previous, *, evidence=None, length_attempt=None):
+def target_sentence(previous, *, evidence=None, length_attempt=None, sentence_recovery=False):
     sentences = sentence_slices(previous["author_source"])
     diagnostics = previous["result"]["diagnostics"]
     length_diagnostics = [d for d in diagnostics if d["issue"] in LENGTH_ISSUES]
@@ -775,10 +822,17 @@ def target_sentence(previous, *, evidence=None, length_attempt=None):
     repair = d.get("repair", d["issue"])
     if length:
         i, budget, instruction = length_target(
-            previous, sentences, i, bool(specific), length_attempt
+            previous,
+            sentences,
+            i,
+            bool(specific),
+            length_attempt,
+            sentence_recovery=sentence_recovery,
         )
         extra = {"length_feedback": budget}
         repair = (repair + " " if specific else "") + instruction
+    if sentence_recovery:
+        extra["sentence_limits"] = sentence_edit_limits(sentences, i)
     if hints := citation_revisions(previous["result"]["diagnostics"], i):
         extra["citation_feedback"] = hints
     raw = sentences[i]

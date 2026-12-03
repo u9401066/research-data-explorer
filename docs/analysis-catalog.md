@@ -146,6 +146,8 @@ Metadata distinguishes overlap, touching, disjoint intervals and unavailable
 estimates. Each input points to its original card. These comparisons describe
 summary intervals and do not estimate individual classification probabilities.
 
+0.7.5 新案封存 sentence_recovery_version=1。每次逐句修訂先從原稿的完整分句計算指定句位外可計入的句數。保留零句時，作者須在指定句位寫兩個有內容且有句末標點的句子，合計最多 230 字元。保留一句時須補一個有內容的句子，保留兩句以上時可刪除該句，這兩種情況的替換仍以 120 字元為限。收據封存原稿雜湊、原句位置、句數和字元預算。無效的編輯沿用原稿與原證據選項，逐句科學審核及各段十二次上限仍適用。
+
 0.7.4 實驗版在新工作封存 `statistic_label_version=1`。審稿核對作者直接接在單一卡號前的統計名稱，包含括號中的組內估計及組間差。退件記錄原稿內名稱與代碼的位置、卡中統計量、原生欄位與雜湊，透過同一句的修改和重訪回饋給作者。並列運算元與非斷言仍交由科學審查。舊案沿用開案時的規則。
 
 0.7.3 實驗版在新工作封存 `citation_condition_version=1`。作者撰寫的數字一旦無法唯一連到原生卡，審稿收據保留原文 Unicode 字元位置與各候選卡的首項不符條件，涵蓋卡片選取、數值、統計量、分組、相減順序、單位與多卡歧義。下次單句編修只取該句的結果。第 4 稿重訪可查閱最多三處前稿數字，每處最多列三張候選卡，另列省略數。完整審稿仍保留每一張卡的結果。研究解讀、原生數值回查與獨立審查沿用既有規則。

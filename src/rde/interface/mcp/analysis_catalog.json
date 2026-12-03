@@ -711,11 +711,11 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "fab1fd626f139a14134707b6663468669a7738f30ce6e090d68f9433005db146"
+      "sha256": "4e8d1fdc39f86c8e73494e85d0c29fd19044ffcb06407c16c1f7f886cb23bf5c"
     },
     {
       "path": "src/rde/interface/mcp/resident_protocol_v3.py",
-      "sha256": "3e7a730173ca2745186470b9c8ecb6caee97bb8ec71dc9c88fe10329f850ab9b"
+      "sha256": "120342eba304892ebd90867870a793ced696212606dc77929f1a811cbe9d14d9"
     },
     {
       "path": "src/rde/interface/mcp/resident_reasoning.py",
@@ -10864,5 +10864,5 @@
       ]
     }
   ],
-  "catalog_sha256": "5c56b0161fc2697231aa9d99289b507901c4150064ccf4f5896f50b2e91780d8"
+  "catalog_sha256": "1d189d5bd9b42bac16de99c6357f2db095d6a95e94507c9fce2bf5a22d690935"
 }

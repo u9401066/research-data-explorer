@@ -335,7 +335,12 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
                 payload = {
                     k: v
                     for k, v in payload.items()
-                    if k not in {"citation_condition_version", "statistic_label_version"}
+                    if k
+                    not in {
+                        "citation_condition_version",
+                        "statistic_label_version",
+                        "sentence_recovery_version",
+                    }
                 }
             return write(path, payload)
 
@@ -347,6 +352,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
     assert opened.get("citation_condition_version") == (None if previously_opened else 1)
     assert opened.get("statistic_label_version") == (None if previously_opened else 1)
+    assert opened.get("sentence_recovery_version") == (None if previously_opened else 1)
     assert opened["edit_boundary_version"] == 1
     assert opened["quoted_group_level_version"] == 1
     assert opened["source_identifier_version"] == 1
@@ -504,6 +510,10 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(
                 draft = call("draft", turn, attempt)
                 check_request(draft)
                 t = draft["repair_target"]["sentence"]
+                assert draft.get("sentence_recovery_version") == (None if previously_opened else 1)
+                assert bool(draft["repair_target"].get("sentence_limits")) == (
+                    not previously_opened
+                )
                 assert draft["edit_boundary_version"] == 1
                 assert draft["repair_target"]["basis"] == "scope.dictionary"
                 hints = draft["repair_target"].get("citation_feedback")

@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.5] - experimental candidate
+
+- Each targeted revision derives its permitted sentence count from the exact author bytes outside the selected slot. When no written sentence remains outside that slot, the author can supply two complete sentences within the existing 230-character paragraph budget. Removing a redundant third sentence remains possible.
+- An invalid edit keeps the previous author text and evidence selections. Fresh jobs seal the policy at open. Existing jobs retain their original prompts and sentence edit rules. All scientific, evidence, attribution, publication and attempt gates still apply.
+
 ## [0.7.4] - experimental candidate
 
 - Check an explicit statistic attached to a single native scalar, including parenthesized estimates and contrasts. Mismatches identify both author spans, the statistic and native pointer in sentence revision and revisit feedback. Existing open jobs retain the rules sealed at creation.
