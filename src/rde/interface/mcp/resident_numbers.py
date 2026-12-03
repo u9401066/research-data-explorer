@@ -20,6 +20,46 @@ QUANTITY = re.compile(
 STAT = r"平均(?:數|值)?|均值|中位(?:數|值)?|最[大小]值|標準差|四分位(?:距|數)|[Qq][123]|\b(?:sd|iqr)\b|(?:完整|缺測|缺失|有效|總)(?:列數|筆數|比率|率|數|百分比)"
 
 
+# Quoted category codes are source identifiers. Restrict this exception to
+# an explicit assignment or enumeration in which every token is individually quoted.
+QUOTED_CODE = re.compile(
+    r"""「([^「」\n]+)」|『([^『』\n]+)』|“([^“”\n]+)”|"([^"\n]+)"|'([^'\n]+)'"""
+)
+CODE_SEPARATOR = re.compile(r"\s*(?:、|，|,|與|和|及|或|\band\b|\bor\b)\s*", re.I)
+
+
+def quoted_level_spans(text, group_column, levels):
+    allowed = {str(level) for level in levels if re.search(r"\d", str(level))}
+    if not allowed:
+        return []
+    intro = re.compile(
+        r"(?:組別|分組代碼|類別(?:代碼)?|(?<![A-Za-z0-9_])(?:groups?|group\s+(?:codes|levels)|"
+        + re.escape(group_column)
+        + r")(?![A-Za-z0-9_]))\s*(?:分別為|為|是|包括|包含|[:：=]|\bare\b|\bis\b)\s*",
+        re.I,
+    )
+    spans = []
+    for header in intro.finditer(text):
+        if re.search(
+            r"(?:總計?|共有|合計|(?:number|count|total)\s+of)\s*$", text[: header.start()], re.I
+        ):
+            continue
+        found = []
+        token = QUOTED_CODE.match(text, header.end())
+        while token:
+            value = next(v for v in token.groups() if v is not None)
+            if value in allowed:
+                found.append({"start": token.start() + 1, "end": token.end() - 1, "label": value})
+            end = token.end()
+            sep = CODE_SEPARATOR.match(text, end)
+            token = QUOTED_CODE.match(text, sep.end()) if sep else None
+        # A unit, arithmetic sign, or adjoining word after the quoted number
+        # can turn it into a measurement. Leave those cases to the numeric gate.
+        if found and re.match(r"\s*(?:[。；;，,、）；)\]\n!?！？]|$|\.(?!\d))", text[end:]):
+            spans.extend(found)
+    return spans
+
+
 def decimal_text(word):
     sign = "-" if word[:1] in ("-", "負") else ""
     body = word.lstrip("正負+-").replace("點", ".")

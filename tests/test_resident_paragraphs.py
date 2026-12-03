@@ -325,6 +325,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
     opened = call("open")
     assert opened["protocol"] == "paragraph-v3" and opened["max_paragraph_attempts"] == 12
     assert opened["edit_boundary_version"] == 1
+    assert opened["quoted_group_level_version"] == 1
     request = opened["researcher_request"]
     assert request == "不同組別的測量值呈現何種描述性差異？\n依核准方向比較並解釋樣本涵蓋的限制。"
 
@@ -450,6 +451,7 @@ def test_v3_typed_intent_targeted_revision_fresh_revisit_and_external_review(pro
         assert draft["editorial_basis_version"] == 1
         assert draft["editorial_slices_version"] == 1
         assert draft["authored_evidence_version"] == 1
+        assert draft["quoted_group_level_version"] == 1
         assert draft["evidence_receipts"].keys() == draft["editor_evidence"].keys()
         assert draft["source_scope"]["method_definitions"]["iqr"]["formula"] == "q3 - q1"
         assert draft["source_scope"]["observed_group_levels"] == ["A", "B"]

@@ -10,7 +10,7 @@ from rde.infrastructure.adapters.dataframe_lineage import dataset_version
 from rde.interface.mcp.action_review import artifact_json, digest, pointer, review
 from rde.interface.mcp import resident_protocol_v3 as v3
 from rde.interface.mcp.resident_claim_context import relation_diagnostics
-from rde.interface.mcp.resident_numbers import FOLD, quantities
+from rde.interface.mcp.resident_numbers import FOLD, quantities, quoted_level_spans
 from rde.interface.mcp.resident_dictionary import dictionary_claims
 from rde.interface.mcp.resident_relations import study_relations
 from rde.interface.mcp.results import artifact_reference
@@ -738,7 +738,16 @@ def claim_context(raw, cards, *, strict_contrasts=False):
 
 
 def check_paragraph(
-    project, scope, cards, turn, raw, prior, *, presentation=None, extra_diagnostics=()
+    project,
+    scope,
+    cards,
+    turn,
+    raw,
+    prior,
+    *,
+    presentation=None,
+    extra_diagnostics=(),
+    approved_group_levels=None,
 ):
     focus, kind = TASKS[turn]
     modern = scope.get("manuscript_protocol") == "paragraph-v3"
@@ -833,11 +842,12 @@ def check_paragraph(
     diagnostics.extend(scientific_issues(raw, scope))
     dictionary_checks, dictionary_issues = dictionary_claims(raw, scope) if modern else ([], [])
     diagnostics.extend(dictionary_issues)
+    group_spans = quoted_level_spans(raw, scope["group"], approved_group_levels or [])
     numbers, linked = numeric_links(
         raw,
         scope,
         cards,
-        scope_numbers(raw, scope, cards, dictionary_spans=dictionary_checks),
+        scope_numbers(raw, scope, cards, dictionary_spans=(*dictionary_checks, *group_spans)),
         selected_ids=presentation["evidence_ids"] if modern and presentation is not None else None,
     )
     diagnostics.extend(numbers)
@@ -1013,6 +1023,7 @@ def check_paragraph(
                 else {}
             ),
             "numeric_links": linked,
+            **({"quoted_group_labels": group_spans} if approved_group_levels is not None else {}),
             **(
                 {
                     "native_null_checks": null_checks,
@@ -1179,15 +1190,12 @@ def paragraph_v3(
             },
             "source_dictionary": dictionary,
         }
+        opened = read_sealed(prompt_path.parent / "open.json")["payload"]
+        if opened.get("quoted_group_level_version") == 1:
+            result["quoted_group_level_version"] = 1
         target = None if fresh else v3.target_sentence(previous, evidence=evidence)
         require_boundary = False
-        if (
-            target
-            and read_sealed(prompt_path.parent / "open.json")["payload"].get(
-                "edit_boundary_version"
-            )
-            == 1
-        ):
+        if target and opened.get("edit_boundary_version") == 1:
             result["edit_boundary_version"] = 1
             require_boundary = (
                 target["sentence"] < len(sentence_slices(previous["author_source"])) - 1
@@ -1348,6 +1356,11 @@ def paragraph_v3(
         [r for r in prior if r["turn"] != turn],
         presentation=presentation,
         extra_diagnostics=extra,
+        approved_group_levels=(
+            draft["source_scope"]["observed_group_levels"]
+            if draft.get("quoted_group_level_version") == 1
+            else None
+        ),
     )
     meta = {
         "response_sha256": raw_hash(response),
@@ -1392,6 +1405,7 @@ def run_paragraphs(
                 {
                     "first_pass_attempts": 3,
                     "edit_boundary_version": 1,
+                    "quoted_group_level_version": 1,
                     "max_paragraph_attempts": v3.MAX_PARAGRAPH_ATTEMPTS,
                     "table_format": "grouped-summaries-v3",
                     "semantic_review": scope.get("semantic_review", "optional"),
