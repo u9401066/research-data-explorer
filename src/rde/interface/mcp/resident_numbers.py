@@ -40,9 +40,7 @@ def quoted_level_spans(text, group_column, levels):
     )
     spans = []
     for header in intro.finditer(text):
-        if re.search(
-            r"(?:總計?|共有|合計|(?:number|count|total)\s+of)\s*$", text[: header.start()], re.I
-        ):
+        if COUNT_PREFIX.search(text[: header.start()]):
             continue
         found = []
         token = QUOTED_CODE.match(text, header.end())
@@ -55,8 +53,67 @@ def quoted_level_spans(text, group_column, levels):
             token = QUOTED_CODE.match(text, sep.end()) if sep else None
         # A unit, arithmetic sign, or adjoining word after the quoted number
         # can turn it into a measurement. Leave those cases to the numeric gate.
-        if found and re.match(r"\s*(?:[。；;，,、）；)\]\n!?！？]|$|\.(?!\d))", text[end:]):
+        if found and LIST_END.match(text, end):
             spans.extend(found)
+    return spans
+
+
+CODE_NUMBER = r"[+-]?\d+(?:\.\d+)?"
+CODE_LIST = re.compile(
+    rf"{CODE_NUMBER}(?:\s*(?:與|和|及|或|、|,|\band\b|\bor\b)\s*{CODE_NUMBER})+", re.I
+)
+LIST_END = re.compile(r"\s*(?:[。；;，,、）；)\]\n!?！？]|$|\.(?!\d))")
+COUNT_PREFIX = re.compile(r"(?:總計?|共有|合計|(?:number|count|total)\s+of)\s*$", re.I)
+
+
+def declared_identifier_spans(text, approved):
+    """Bind an unquoted code list or a named quantile type to the sealed source scope."""
+    levels = {str(value) for value in approved["observed_group_levels"]}
+    column = re.escape(approved["group_column"])
+    headers = re.compile(
+        r"(?:類別|組別|分組|組|(?<![A-Za-z0-9_])(?:groups?|"
+        + column
+        + r")(?![A-Za-z0-9_]))\s*(?:為|是|[:：=]|\bare\b)?\s*",
+        re.I,
+    )
+    spans = []
+    for header in headers.finditer(text):
+        group_list = CODE_LIST.match(text, header.end())
+        if (
+            not group_list
+            or COUNT_PREFIX.search(text[: header.start()])
+            or not LIST_END.match(text, group_list.end())
+        ):
+            continue
+        for number in re.finditer(CODE_NUMBER, group_list.group()):
+            if number.group() in levels:
+                spans.append(
+                    {
+                        "start": group_list.start() + number.start(),
+                        "end": group_list.start() + number.end(),
+                        "label": number.group(),
+                        "basis": "observed_group_levels",
+                    }
+                )
+    method = approved.get("method_definitions", {}).get("quantiles", {}).get("method", "")
+    types = set(re.findall(r"\btype\s+(\d+)\b", method, re.I))
+    for item in re.finditer(r"[（(]\s*type\s+(\d+)\s*[)）]", text, re.I):
+        clause = re.split(r"[。；;，,\n!?！？]", text[: item.start()])[-1]
+        quantile = r"分位(?:數|點|距)|\b(?:quantiles?|percentiles?)\b"
+        method_end = rf"(?:{quantile}|線性(?:內插|插值)|linear interpolation)\s*$"
+        if (
+            item[1] in types
+            and re.search(quantile, clause, re.I)
+            and re.search(method_end, clause, re.I)
+        ):
+            spans.append(
+                {
+                    "start": item.start(1),
+                    "end": item.end(1),
+                    "label": item[1],
+                    "basis": "method_definitions.quantiles.method",
+                }
+            )
     return spans
 
 

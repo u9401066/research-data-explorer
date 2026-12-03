@@ -52,3 +52,42 @@ def test_registered_code_attribution_remains_disabled_for_unversioned_analysis()
     assert [n["numeric"] for n in scope_numbers(text, scope, cards)] == ["11", "13"]
     spans = quoted_level_spans(text, scope["group"], ["11", "13"])
     assert not scope_numbers(text, scope, cards, dictionary_spans=spans)
+
+
+@pytest.mark.parametrize(
+    "text, levels, method, ids, other",
+    [
+        ("庫區組07與42），各組平均值為42 kg。", ["07", "42"], "", ["07", "42"], ["42"]),
+        ("測站類別為101、102。類別樣本數為101筆。", [101, 102], "", ["101", "102"], ["101"]),
+        ("zone = 104 and 107.", [104, 108], "", ["104"], ["107"]),
+        ("總組別為12與14。", [12, 14], "", [], ["12", "14"]),
+        ("組別為12與14 kg。", [12, 14], "", [], ["12", "14"]),
+        ("量測範圍為12與14。", [12, 14], "", [], ["12", "14"]),
+        ("四分位數使用線性內插（type 4），中位數為4 kg。", [], "method (type 4)", ["4"], ["4"]),
+        ("We computed quantiles using linear interpolation (type 8).", [], "type 8", ["8"], []),
+        ("四分位數使用線性內插 (type 3)。", [], "type 7", [], ["3"]),
+        ("四分位數使用線性內插 (type 3)。", [], "", [], ["3"]),
+        ("所有分位數屬於設備型號 (type 7)。", [], "type 7", [], ["7"]),
+        ("Quantiles were collected from a sensor (type 7).", [], "type 7", [], ["7"]),
+        ("設備等級 (type 7)。", [], "type 7", [], ["7"]),
+        ("列出分位數。量測值 (type 7)。", [], "type 7", [], ["7"]),
+    ],
+)
+def test_declared_identifier_requires_the_correct_source_slot(text, levels, method, ids, other):
+    from rde.interface.mcp.resident_numbers import declared_identifier_spans
+
+    scope = {
+        "group": "zone",
+        "measure": "weight",
+        "unit": "kg",
+        "source_note": "",
+        "manuscript_protocol": "paragraph-v3",
+    }
+    approved = {
+        "group_column": "zone",
+        "observed_group_levels": levels,
+        "method_definitions": {"quantiles": {"method": method}},
+    }
+    spans = declared_identifier_spans(text, approved)
+    assert [text[s["start"] : s["end"]] for s in spans] == ids
+    assert [n["numeric"] for n in scope_numbers(text, scope, {}, dictionary_spans=spans)] == other
