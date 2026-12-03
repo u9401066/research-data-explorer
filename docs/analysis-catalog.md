@@ -145,3 +145,5 @@ Range comparisons use minimum and maximum. Quartile comparisons use Q1 and Q3.
 Metadata distinguishes overlap, touching, disjoint intervals and unavailable
 estimates. Each input points to its original card. These comparisons describe
 summary intervals and do not estimate individual classification probabilities.
+
+在 0.7.1 實驗候選版，新開啟的段落協定會將作者明列的分組代碼核回實際觀測到的組別，並將分位數方法編號核回原生方法定義，留下原字元位置。逐次修訂記錄正文、附件是否實際改變，以及相同候選是否曾退回。段內出現重複句時，回饋定位到後一次出現的位置。

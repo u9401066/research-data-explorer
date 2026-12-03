@@ -4,6 +4,11 @@ All notable changes to this project will be documented in this file.
 
 The Python package and VS Code extension share the release version.
 
+## [0.7.1] - experimental candidate
+
+- New paragraph-v3 runs record exact spans for quoted or enumerated category codes present in the observed grouping column and for parenthesized quantile method identifiers declared in the approved method definition. Numerical measurements retain their existing citation requirements.
+- Native reviews locate the later occurrence of a repeated sentence. A revision receipt records whether prose or evidence presentation changed and whether the same candidate appeared in an earlier failed attempt.
+
 ## [0.7.0] - experimental candidate
 
 - `paragraph-v3` adds typed action purposes and fields, five compact native summaries, structured author-selected evidence and a separate editorial veto. Each repair targets an identified sentence, and exhausted paragraphs can be revisited after the first pass. [Revision and review contract](docs/analysis-catalog.md#typed-authoring-and-independent-editorial-feedback)

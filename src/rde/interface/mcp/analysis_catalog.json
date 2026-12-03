@@ -707,11 +707,11 @@
     },
     {
       "path": "src/rde/interface/mcp/resident_numbers.py",
-      "sha256": "8c9d48541267f3027743c71789393e21cb77dbc8ffa8dacbc712766c4a822777"
+      "sha256": "66508c4033e916c9cbbb7a1ec5a18ab27a1653370ff67721171c3f78c26b3bcf"
     },
     {
       "path": "src/rde/interface/mcp/resident_paragraphs.py",
-      "sha256": "89f273e8bb0ea2a27935429f7ec502d9fec19d9aa58ae0ffbb9e1cb5eab330fa"
+      "sha256": "57492598268d73280c80b3e799f7d66b46b1e5eaaaf8135584523a8e5f260db9"
     },
     {
       "path": "src/rde/interface/mcp/resident_protocol_v3.py",
@@ -10864,5 +10864,5 @@
       ]
     }
   ],
-  "catalog_sha256": "1e3ad2fa1b9eee13d944aacaaaeb3d408942c175e168ab5a331868bb0fe709a2"
+  "catalog_sha256": "4e84895164cd53033dbc3478cfb7559aab9461abe1bf903b0a2e262601da40fb"
 }
