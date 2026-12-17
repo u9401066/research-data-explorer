@@ -4,11 +4,8 @@ from __future__ import annotations
 
 import argparse
 import asyncio
-import json
 import os
-import re
 import shutil
-import sys
 import tempfile
 from pathlib import Path
 from typing import Any
@@ -16,13 +13,16 @@ from typing import Any
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
 
+from rde.interface.mcp.result_reader import (
+    intake_dataset_id,
+    read_tool_result,
+    verified_report_path,
+)
+from rde.interface.mcp.results import RdeResult
+
 
 ROOT = Path(__file__).resolve().parents[1]
 FIXTURE = ROOT / "tests" / "fixtures" / "iris_sample.csv"
-DATASET_ID_RE = re.compile(
-    r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b",
-    re.IGNORECASE,
-)
 REQUIRED_TOOLS = {
     "init_project",
     "run_intake",
@@ -34,6 +34,7 @@ REQUIRED_TOOLS = {
     "build_artifact_index",
     "get_blocker_playbook",
     "assemble_report",
+    "align_concept",
     "propose_analysis_plan",
     "register_analysis_plan",
     "check_readiness",
@@ -49,21 +50,6 @@ REQUIRED_TOOLS = {
     "run_audit",
     "auto_improve",
 }
-
-
-def _result_text(result: Any) -> str:
-    content = getattr(result, "content", None)
-    if isinstance(content, (list, tuple)):
-        blocks = content
-    elif isinstance(result, tuple) and result and isinstance(result[0], (list, tuple)):
-        blocks = result[0]
-    else:
-        blocks = result if isinstance(result, (list, tuple)) else [result]
-    parts: list[str] = []
-    for block in blocks:
-        text = getattr(block, "text", None)
-        parts.append(text if isinstance(text, str) else str(block))
-    return "\n".join(parts)
 
 
 def _tool_names(list_tools_result: Any) -> list[str]:
@@ -97,23 +83,15 @@ async def _call(
     args: dict[str, Any],
     *,
     timeout_s: float = 180.0,
-) -> str:
+) -> RdeResult:
     print(f"[codex-rde-smoke] START {name}", flush=True)
     try:
         result = await asyncio.wait_for(session.call_tool(name, args), timeout=timeout_s)
     except asyncio.TimeoutError as exc:
         raise TimeoutError(f"{name} timed out after {timeout_s:.0f}s") from exc
-    text = _result_text(result)
-    lowered = text.lower()
-    if (
-        "traceback" in lowered
-        or "failed:" in lowered
-        or "tool call error" in lowered
-        or text.lstrip().startswith("\u274c")
-    ):
-        raise RuntimeError(f"{name} returned an error:\n{text}")
+    envelope = read_tool_result(name, result)
     print(f"[codex-rde-smoke] DONE {name}", flush=True)
-    return text
+    return envelope
 
 
 def _prepare_rawdata(workspace: Path, data_file: Path | None = None) -> Path:
@@ -122,40 +100,6 @@ def _prepare_rawdata(workspace: Path, data_file: Path | None = None) -> Path:
     source = data_file if data_file is not None else FIXTURE
     shutil.copy2(source, raw_dir / source.name)
     return raw_dir
-
-
-def _project_dirs(workspace: Path) -> list[Path]:
-    projects_dir = workspace / "data" / "projects"
-    if not projects_dir.exists():
-        return []
-    return sorted(path for path in projects_dir.iterdir() if path.is_dir())
-
-
-def _latest_project_dir(workspace: Path) -> Path:
-    project_dirs = _project_dirs(workspace)
-    if not project_dirs:
-        raise RuntimeError("No project directory was created.")
-    return project_dirs[-1]
-
-
-def _latest_project_id(workspace: Path) -> str:
-    return _latest_project_dir(workspace).name.rsplit("_", 1)[-1]
-
-
-def _find_report(workspace: Path) -> Path:
-    reports = sorted(
-        (workspace / "data" / "projects").glob("*/artifacts/phase_10_report_assembly/eda_report.md")
-    )
-    if not reports:
-        raise RuntimeError("No phase_10_report_assembly/eda_report.md artifact was created.")
-    return reports[-1]
-
-
-def _load_latest_schema(workspace: Path) -> dict[str, Any]:
-    schema_path = (
-        _latest_project_dir(workspace) / "artifacts" / "phase_02_schema_registry" / "schema.json"
-    )
-    return json.loads(schema_path.read_text(encoding="utf-8"))
 
 
 def _infer_roles(schema: dict[str, Any]) -> dict[str, Any]:
@@ -396,46 +340,6 @@ def _analysis_plan(roles: dict[str, Any]) -> list[dict[str, Any]]:
     return analyses
 
 
-def _run_readiness_direct(repo_root: Path, workspace: Path, project_id: str) -> None:
-    old_workspace = os.environ.get("RDE_WORKSPACE")
-    os.environ["RDE_WORKSPACE"] = str(workspace)
-    src = str(repo_root / "src")
-    inserted = False
-    if src not in sys.path:
-        sys.path.insert(0, src)
-        inserted = True
-    try:
-
-        class Server:
-            def __init__(self) -> None:
-                self.tools: dict[str, Any] = {}
-
-            def tool(self):
-                def decorator(fn):
-                    self.tools[fn.__name__] = fn
-                    return fn
-
-                return decorator
-
-        from rde.interface.mcp.tools.plan_tools import register_plan_tools
-
-        server = Server()
-        register_plan_tools(server)
-        result = str(server.tools["check_readiness"](project_id))
-        if result.lstrip().startswith("\u274c") or "失敗" in result[:100]:
-            raise RuntimeError(result)
-    finally:
-        if inserted:
-            try:
-                sys.path.remove(src)
-            except ValueError:
-                pass
-        if old_workspace is None:
-            os.environ.pop("RDE_WORKSPACE", None)
-        else:
-            os.environ["RDE_WORKSPACE"] = old_workspace
-
-
 async def run_list_tools(repo_root: Path, workspace: Path) -> list[str]:
     async with await _open_session(repo_root, workspace) as (read, write):
         async with ClientSession(read, write) as session:
@@ -464,7 +368,7 @@ async def run_quick_explore(
             if missing:
                 raise RuntimeError(f"Missing required RDE MCP tools: {', '.join(missing)}")
 
-            await _call(
+            setup = await _call(
                 session,
                 "init_project",
                 {
@@ -474,13 +378,13 @@ async def run_quick_explore(
                     "mode": "quick_explore",
                 },
             )
-            intake_text = await _call(session, "run_intake", {"directory": str(raw_dir)})
-            dataset_ids = DATASET_ID_RE.findall(intake_text)
-            if not dataset_ids:
-                raise RuntimeError(
-                    f"Could not parse dataset_id from run_intake output:\n{intake_text}"
-                )
-            dataset_id = dataset_ids[-1]
+            project_id = setup.context.project_id
+            if not project_id:
+                raise RuntimeError("init_project: missing project ID")
+            intake = await _call(
+                session, "run_intake", {"directory": str(raw_dir), "project_id": project_id}
+            )
+            dataset_id = intake_dataset_id(intake, project_id)
 
             await _call(session, "build_schema", {"dataset_id": dataset_id})
             await _call(session, "profile_dataset", {"dataset_id": dataset_id})
@@ -489,7 +393,7 @@ async def run_quick_explore(
             await _call(session, "get_harness_dashboard", {})
             await _call(session, "build_artifact_index", {})
             await _call(session, "get_blocker_playbook", {})
-            await _call(
+            assembled = await _call(
                 session,
                 "assemble_report",
                 {
@@ -497,7 +401,7 @@ async def run_quick_explore(
                     "allow_incomplete": True,
                 },
             )
-    report = _find_report(workspace)
+    report = verified_report_path(workspace, project_id, assembled)
     report_text = report.read_text(encoding="utf-8")
     if "Quick Explore -- Not Audited" not in report_text:
         raise RuntimeError(f"Quick Explore report title missing from {report}")
@@ -511,13 +415,7 @@ async def run_full_yolo(
     data_file: Path,
     research_question: str,
 ) -> Path:
-    """Run a governed real-file smoke with a direct readiness fallback.
-
-    Some Windows MCP clients can hang on the `check_readiness` response even though
-    the underlying tool completes quickly. The fallback still executes the RDE
-    tool implementation and persists the same Phase 7 artifact, then resumes the
-    MCP workflow in a fresh session.
-    """
+    """Exercise the full MCP workflow for a test fixture in an isolated workspace."""
 
     raw_dir = _prepare_rawdata(workspace, data_file)
     async with await _open_session(repo_root, workspace) as (read, write):
@@ -528,7 +426,7 @@ async def run_full_yolo(
             if missing:
                 raise RuntimeError(f"Missing required RDE MCP tools: {', '.join(missing)}")
 
-            await _call(
+            setup = await _call(
                 session,
                 "init_project",
                 {
@@ -538,20 +436,16 @@ async def run_full_yolo(
                     "mode": "full_audit",
                 },
             )
-            project_id = _latest_project_id(workspace)
-            intake_text = await _call(
+            project_id = setup.context.project_id
+            if not project_id:
+                raise RuntimeError("init_project: missing project ID")
+            intake = await _call(
                 session,
                 "run_intake",
                 {"directory": str(raw_dir), "project_id": project_id, "allow_pii": False},
             )
-            dataset_ids = DATASET_ID_RE.findall(intake_text)
-            if not dataset_ids:
-                raise RuntimeError(
-                    f"Could not parse dataset_id from run_intake output:\n{intake_text}"
-                )
-            dataset_id = dataset_ids[-1]
-
-            await _call(
+            dataset_id = intake_dataset_id(intake, project_id)
+            schema = await _call(
                 session, "build_schema", {"dataset_id": dataset_id, "project_id": project_id}
             )
             await _call(session, "profile_dataset", {"dataset_id": dataset_id})
@@ -561,13 +455,16 @@ async def run_full_yolo(
             await _call(session, "build_artifact_index", {"project_id": project_id})
             await _call(session, "get_blocker_playbook", {"project_id": project_id})
 
-            schema = _load_latest_schema(workspace)
-            roles = _infer_roles(schema)
+            if (
+                schema.context.project_id != project_id
+                or schema.data.get("dataset_id") != dataset_id
+            ):
+                raise RuntimeError("build_schema: wrong project or dataset")
+            roles = _infer_roles(schema.data)
             variable_roles = {
                 "outcome": roles["outcomes"],
                 "group": roles["group"],
-                "predictors": [name for name in (roles["group"], roles["trial"]) if name],
-                "covariates": [name for name in (roles["trial"], roles["operator"]) if name],
+                "covariates": [roles["trial"]] if roles["trial"] else [],
                 "id": [roles["operator"]] if roles["operator"] else [],
             }
             await _call(
@@ -577,7 +474,7 @@ async def run_full_yolo(
                     "project_id": project_id,
                     "dataset_id": dataset_id,
                     "research_question": research_question,
-                    "variable_roles": variable_roles,
+                    "variable_roles": {k: v for k, v in variable_roles.items() if v},
                     "confirm": True,
                 },
             )
@@ -606,22 +503,9 @@ async def run_full_yolo(
                 },
             )
 
-            _run_readiness_direct(repo_root, workspace, project_id)
-            cleaning_text = await _call(session, "suggest_cleaning", {"dataset_id": dataset_id})
-            has_cleaning_actions = bool(re.search(r"(?m)^\s*\d+\.\s+\*\*\[", cleaning_text))
-            no_cleaning_needed = (
-                any(
-                    marker in cleaning_text.lower()
-                    for marker in ("無需清理", "資料品質良好", "no cleaning", "no cleanup")
-                )
-                or not has_cleaning_actions
-            )
-            if not no_cleaning_needed:
-                await _call(
-                    session,
-                    "apply_cleaning",
-                    {"dataset_id": dataset_id, "approved_indices": []},
-                )
+            await _call(session, "check_readiness", {"project_id": project_id})
+            # Suggestions are advisory. This fixture authorizes no data changes.
+            await _call(session, "suggest_cleaning", {"dataset_id": dataset_id})
 
             for variable in roles["analyzable"]:
                 await _call(
@@ -691,7 +575,7 @@ async def run_full_yolo(
                     )
 
             await _call(session, "collect_results", {"project_id": project_id, "force": False})
-            await _call(
+            assembled = await _call(
                 session,
                 "assemble_report",
                 {
@@ -700,10 +584,11 @@ async def run_full_yolo(
                     "allow_incomplete": False,
                 },
             )
+            report = verified_report_path(workspace, project_id, assembled)
             await _call(session, "run_audit", {"project_id": project_id})
             await _call(session, "auto_improve", {"project_id": project_id})
 
-    return _find_report(workspace)
+    return report
 
 
 def parse_args() -> argparse.Namespace:

@@ -10,13 +10,18 @@ import hashlib
 import json
 import os
 from pathlib import Path
-import re
 import shutil
 import sys
 import uuid
 
 from mcp import ClientSession
 from mcp.client.stdio import StdioServerParameters, stdio_client
+
+from rde.interface.mcp.result_reader import (
+    intake_dataset_id,
+    read_tool_result,
+    verified_report_path,
+)
 
 
 def sha(path):
@@ -96,11 +101,7 @@ async def run(args):
         (calls / f"{counter:02}_{tool}.json").write_text(
             json.dumps(dict(arguments=arguments, response=text), ensure_ascii=False, indent=2)
         )
-        if getattr(
-            response, "isError", getattr(response, "is_error", False)
-        ) or text.lstrip().startswith("❌"):
-            raise RuntimeError(f"{tool}: {text}")
-        return text
+        return read_tool_result(tool, response)
 
     async with stdio_client(params) as (read, write), ClientSession(read, write) as session:
         await session.initialize()
@@ -115,7 +116,7 @@ async def run(args):
         (workspace / "live-tools.json").write_text(
             json.dumps(catalog.model_dump(mode="json"), indent=2, ensure_ascii=False)
         )
-        await call(
+        setup = await call(
             session,
             "init_project",
             dict(
@@ -128,20 +129,17 @@ async def run(args):
         roots = [path for path in (workspace / "data" / "projects").iterdir() if path.is_dir()]
         assert len(roots) == 1
         root = roots[0]
-        project_id = root.name.rsplit("_", 1)[-1]
+        project_id = setup.context.project_id
+        assert project_id and setup.context.project_root == str(root.resolve())
         intake = await call(
             session, "run_intake", dict(directory=str(raw), project_id=project_id, allow_pii=False)
         )
-        ids = re.findall(
-            r"\b[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\b", intake
-        )
-        assert ids, intake
-        dataset_id = ids[-1]
+        dataset_id = intake_dataset_id(intake, project_id)
         await call(session, "build_schema", dict(dataset_id=dataset_id, project_id=project_id))
         await call(session, "profile_dataset", dict(dataset_id=dataset_id))
         await call(session, "assess_quality", dict(dataset_id=dataset_id))
         arguments = dict(dataset_id=dataset_id, clinical_options=spec)
-        preflight = json.loads(await call(session, "inspect_clinical_study", arguments))
+        preflight = (await call(session, "inspect_clinical_study", arguments)).data
         assert preflight["source_sha256"] == args.source_sha256
         await call(
             session,
@@ -198,7 +196,10 @@ async def run(args):
         await call(session, "check_readiness", dict(project_id=project_id))
         await call(session, "run_clinical_study", arguments)
         await call(session, "collect_results", dict(project_id=project_id))
-        await call(session, "assemble_report", dict(project_id=project_id, title=args.name))
+        assembled = await call(
+            session, "assemble_report", dict(project_id=project_id, title=args.name)
+        )
+        verified_report_path(workspace, project_id, assembled)
         await call(session, "run_audit", dict(project_id=project_id))
         await call(session, "auto_improve", dict(project_id=project_id))
         sources = list(
@@ -218,7 +219,7 @@ async def run(args):
         assert all(sha(Path(path)) == expected for path, expected in frozen.items())
         editions = []
         for preset in args.preset:
-            edition = json.loads(
+            edition = (
                 await call(
                     session,
                     "render_publication_figures",
@@ -231,7 +232,7 @@ async def run(args):
                         start_number=7,
                     ),
                 )
-            )
+            ).data
             for old, new in zip(receipt["figures"], edition["figures"], strict=True):
                 assert (
                     Path(old["publication"]["files"]["data"]).read_bytes()
@@ -247,7 +248,7 @@ async def run(args):
         await session.initialize()
         await call(session, "get_pipeline_status", dict(project_id=project_id))
         reused = await call(session, "run_clinical_study", arguments)
-        assert "沒有重新估計" in reused
+        assert "沒有重新估計" in reused.message
         assert all(sha(Path(path)) == expected for path, expected in frozen.items())
     summary = dict(
         name=args.name,
