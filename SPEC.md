@@ -1,5 +1,7 @@
 # Research Data Explorer (RDE) — Project Specification
 
+開發提交遵循 [AGENTS.md](AGENTS.md) 的暫存選測規則，研究流程的個資、報告與稽核檢查仍須通過。
+
 > Version: 0.2.0 | Status: Architecture Phase | Last Updated: 2026-03-01
 
 ## 1. Vision

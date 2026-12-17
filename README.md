@@ -586,7 +586,10 @@ Install dev dependencies and run tests:
 
 ```bash
 python3 -m pip install -e .[dev]
-python3 -m pytest -q
+git config --local core.hooksPath .githooks
+# Example for the agent control contract, after staging changes
+python3 -m pytest -q tests/test_agent_control_manifest.py::test_agent_control_manifest_exists_and_has_required_controls
+git hook run pre-commit
 ```
 
 If you change workflow governance, update these together:

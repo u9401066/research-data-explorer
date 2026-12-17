@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+set -euo pipefail
+"$1" scripts/hooks/check_staged.py
+if ! git diff --cached --quiet -- pyproject.toml vscode-extension/package.json CHANGELOG.md; then
+  "$1" scripts/hooks/check_release_consistency.py
+fi

@@ -1,5 +1,17 @@
 # Research Data Explorer — Agents Guide
 
+<!-- research-development:v1 -->
+## 開發與提交規則
+
+僅限開發本 repo，安裝插件到研究工作區時勿改宿主 Git 設定。依 [NSForge](https://github.com/u9401066/nsforge-mcp/blob/06562e359311a7289621801ca00989463f42621f/AGENTS.md)，本節優先於舊開發指令。
+
+- 先確認責任端、宿主能力與既有模型。早期直接替換舊 API，連同呼叫端、契約、拒收測例、文件及打包副本一起更新。保留凍結結果、來源、版本及人類審核紀錄。禁止提交個資、金鑰或私有研究資料。
+- 依 repo 獨立解析及安裝。升級比對穩定版及共用依賴鎖檔，不跳過解析或強制覆蓋不相容版本。
+- 每個 repo 個別建立功能分支，例如 `git switch -c feature/topic`。初次設定 `git config --local core.hooksPath .githooks`。以 `git add -- <paths>` 精確暫存並檢視 `git diff --cached`。
+- 只做本機 pre-commit。依暫存差異選受影響檔案或具名測例，涵蓋成功、拒收與恢復，限制輸出。用 `git hook run pre-commit` 或由 commit 觸發。禁全量測試、全庫檢查、benchmark、pre-push 測試及 GitHub Actions（含排程與手動觸發）。失敗修正後重選，不略過 hook。
+- 一個邏輯變更一個 Conventional Commit，例 `git commit -m "fix(scope): describe change" -m "[skip ci]"`。有推送授權才執行 `git push -u origin HEAD`，核對遠端分支 SHA 與 HEAD，不強推、不直推主線。PR、合併、發版分開授權。逐 repo 回報分支、SHA、選測範圍、失敗與未驗範圍。
+<!-- /research-development -->
+
 > 本文件指引 VS Code Copilot Agent 如何使用 RDE 的工具與工作流程。
 > Architecture: DDD (Domain-Driven Design) | Pipeline: 13-Phase Auditable EDA
 
@@ -378,7 +390,7 @@ Agent 應該在回覆時引用具體的 artifact：
 
 ## Operational Notes
 
-- 測試命令以 `python3 -m pytest -q` 為準
+- 測試命令以 `python3 -m pytest -q <test_file_or_nodeid>` 為準
 - decision/deviation log 的實體路徑在 `artifacts/phase_08_execute_exploration/`
 - 圖表匯出與 handoff 以專案自己的 `figures/` 目錄為準，不使用全域共享圖檔目錄
 

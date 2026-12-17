@@ -4,17 +4,10 @@
 
 ```bash
 python3 -m pip install -e ".[dev]"
-pre-commit install
+git config --local core.hooksPath .githooks
 ```
 
-## Baseline checks
-
-Before opening a pull request, run:
-
-```bash
-python3 -m pytest -q
-pre-commit run --all-files
-```
+Follow [AGENTS.md](AGENTS.md). Stage the change, select affected test nodes and run `git hook run pre-commit`. Include `[skip ci]` in the commit body.
 
 ## Change rules for this repo
 

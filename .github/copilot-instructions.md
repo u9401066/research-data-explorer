@@ -3,7 +3,7 @@
 > 此檔案指引 Copilot Agent 在 RDE 專案中的行為規範。
 > Architecture: DDD | Pipeline: 13-Phase Auditable EDA
 
-> 若與實際程式行為或測試不一致，請以 [agent-control.yaml](agent-control.yaml) 與 `python3 -m pytest -q` 的測試結果為準。
+> 若與實際程式行為或測試不一致，請以 [agent-control.yaml](agent-control.yaml) 與 `python3 -m pytest -q <test_file_or_nodeid>` 的測試結果為準。
 
 ## 回應風格
 
@@ -129,13 +129,13 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 
 ## Git Hooks
 
-已配置 `.pre-commit-config.yaml`，含 4 個 RDE 自定 hook：
+已配置 `.githooks/check-project`，含 4 個 RDE 自定 hook：
 - `rde-decision-log-integrity` (H-010)
 - `rde-pii-scan` (H-004/H-006)
 - `rde-artifact-gate` (H-008)
 - `rde-report-sanitize` (H-006)
 
-安裝: `pip install pre-commit && pre-commit install`
+依根目錄 AGENTS.md「開發與提交規則」設定 `git config --local core.hooksPath .githooks`。先暫存，選測後執行 `git hook run pre-commit`。
 
 ## Agent Control Notes
 
@@ -144,7 +144,7 @@ automl-stat-mcp is optional. VSIX users can complete the core report flow throug
 - Phase 5+6 uses `register_analysis_plan(confirm=true)` to perform plan review and lock the Phase 6 plan in one governed call.
 - `load_dataset()` / `run_intake()` 偵測疑似 PII 時預設拒絕；只有 `allow_pii=true` 可覆蓋，而且回覆中必須明確警告
 - `decision_log.jsonl` 與 `deviation_log.jsonl` 位於 `artifacts/phase_08_execute_exploration/`
-- 測試與回歸驗證請使用 `python3 -m pytest -q`
+- 測試與回歸驗證請使用 `python3 -m pytest -q <test_file_or_nodeid>`
 
 ## Quality Layers
 

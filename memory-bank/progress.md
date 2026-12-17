@@ -1,5 +1,9 @@
 # Progress
 
+## Local development
+
+Use the staged-only policy in AGENTS.md and .githooks. Keep research-specific checks, separate topic branches and record the exact scope of local checks.
+
 ## MCP smoke verification
 
 Use structured project and dataset identities, reject protocol errors and verify the assembled report against its artifact hash. The existing synthetic Gaussian study traversed stdio through strict assembly, audit and restart with 480 observations and 39 unchanged artifacts. A separate neutral-journal edition verified 70 artifacts. The PLOS variant correctly stopped without an authorized Arial font. No real study or publication approval is implied.

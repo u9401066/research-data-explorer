@@ -1,5 +1,7 @@
 # Research Data Explorer — Constitution
 
+開發提交遵循 [AGENTS.md](AGENTS.md) 的暫存選測規則，研究流程的個資、報告與稽核檢查仍須通過。
+
 > 本文件定義 RDE 專案的核心原則與治理結構。所有 bylaws、skills、agent 行為均以此為最高準則。
 > Version: 0.2.0 | Architecture: DDD | Pipeline: 13-Phase Auditable EDA
 

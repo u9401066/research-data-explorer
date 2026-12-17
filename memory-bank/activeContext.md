@@ -1,5 +1,9 @@
 # Active Context
 
+## Local development
+
+Use the staged-only policy in AGENTS.md and .githooks. Keep research-specific checks, separate topic branches and record the exact scope of local checks.
+
 ## MCP smoke and result identity
 
 The Codex and clinical stdio harnesses share the RdeResult reader. Keep Quick Explore explicitly unaudited. Use the synthetic regression path for strict report and restart checks. A generic inferential plan can still stop at report readiness if its evidence is incomplete.

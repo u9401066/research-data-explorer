@@ -13,7 +13,7 @@ import sys
 def get_staged_diff(filepath: str) -> str:
     """Get the staged diff for a file."""
     result = subprocess.run(
-        ["git", "diff", "--cached", "--", filepath],
+        ["git", "diff", "--cached", "--no-renames", "--", filepath],
         capture_output=True,
         text=True,
         encoding="utf-8",
@@ -34,7 +34,6 @@ def check_append_only(filepath: str) -> bool:
             stripped = line[1:].strip()
             if stripped and stripped.startswith("{"):
                 print(f"❌ [H-010] Append-only violation in {filepath}")
-                print(f"   Deleted line: {stripped[:80]}...")
                 print("   decision_log 和 deviation_log 只能新增，不可修改或刪除。")
                 return False
     return True

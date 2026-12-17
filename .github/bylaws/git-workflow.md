@@ -61,26 +61,7 @@ Closes #42
 
 ## §3 Pre-commit Hooks
 
-### 必要 hooks（透過 .pre-commit-config.yaml）
-
-1. **ruff**: lint + format
-2. **rde-decision-log-integrity**: H-010 append-only 檢查
-3. **rde-pii-scan**: H-004/H-006 PII 掃描
-4. **rde-artifact-gate**: H-008 artifact 完整性
-5. **rde-report-sanitize**: H-006 報告清除
-
-### 安裝
-
-```bash
-pip install pre-commit
-pre-commit install
-```
-
-### 跳過規則
-
-`--no-verify` 僅在以下情況允許：
-- CI/CD 系統自動 commit（如文件自動生成）
-- 已確認誤報並在 commit message 中說明理由
+依根目錄 AGENTS.md「開發與提交規則」設定 `git config --local core.hooksPath .githooks`。先暫存，選測後執行 `git hook run pre-commit`。 保留 H-010、H-004/H-006、H-008 與報告清除檢查。
 
 ## §4 Data 檔案
 

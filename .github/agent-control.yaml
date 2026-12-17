@@ -8,7 +8,7 @@ authoritative_for:
 
 defaults:
   response_language: zh-TW
-  test_command: python3 -m pytest -q
+  test_command: python3 -m pytest -q <test_file_or_nodeid>
   artifact_root: data/projects/{project_id}/artifacts
   figures_dir: data/projects/{project_id}/figures
 
